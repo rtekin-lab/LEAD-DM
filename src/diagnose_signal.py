@@ -93,33 +93,161 @@ def hf_ratio(x: np.ndarray, fs=FS, cut=25.0):
     return float(P[m].sum() / max(P.sum(), 1e-12))
 
 
+def detect_r(x: np.ndarray, fs=FS) -> np.ndarray:
+    """
+    R tepesi saptama, Pan-Tompkins benzeri.
+
+    NEDEN DEGISTI: onceki surum tepeleri dogrudan sinyal uzerinde, 99.
+    yuzdeligin %25'i esigiyle ve 250 ms refrakterle ariyordu. Yapay EKG ile
+    sinandiginda bunun T DALGALARINI da vuru saydigi gorulduu: T/R = 0.35 gibi
+    tamamen normal bir oranda 12 vuruluk bir seride 23 vuru buluyordu, yani
+    kalp hizini neredeyse iki kati gosteriyordu. PTB-XL icin raporlanan
+    107.8 bpm bundan kaynaklaniyordu.
+
+    Bu surum QRS'in dik egimini vurgular: fark, kare, 150 ms pencere
+    entegrasyonu, 98. yuzdeligin %35'i esigi ve 300 ms refrakter. Ayni
+    sinamada T genliginden bagimsiz olarak dogru sayiyor.
+    """
+    from scipy.signal import find_peaks
+    s = x - np.median(x)
+    d = np.diff(s, prepend=s[0])
+    e = d * d
+    pad = int(0.15 * fs)
+    e = np.pad(e, pad, mode="edge")
+    w = max(1, int(0.15 * fs))
+    g = np.convolve(e, np.ones(w) / w, mode="same")[pad:len(s) + pad]
+    thr = 0.35 * np.percentile(g, 98)
+    pk, _ = find_peaks(g, height=max(thr, 1e-12), distance=int(0.30 * fs))
+    out = []
+    for p in pk:
+        a = max(0, p - int(0.05 * fs))
+        b = min(len(s), p + int(0.05 * fs) + 1)
+        out.append(a + int(np.argmax(np.abs(s[a:b]))))
+    return np.unique(np.asarray(out, dtype=int))
+
+
 def qrs_stats(x12: np.ndarray, fs=FS, lead="II"):
     """
-    R tepelerini bulup genislik ve sayilarini olcer.
+    R tepelerini bulup morfoloji ve ritim olcumlerini verir.
     x12: (N,12,T) mV
+
+    OLCUM TANIMLARI
+    ---------------
+    hr_bpm        RR ortancasindan: 60 / ortanca(RR). Vuru SAYISINDAN
+                  hesaplanmaz, cunku seridin kenarindaki bir vurunun
+                  kacirilmasi sayiyi dogrudan dusurur; ortanca RR buna
+                  duyarsizdir.
+    qrs_dur_ms    R tepesinin iki yaninda, genligin R genliginin %10'unun
+                  altina indigi ilk noktalar arasi sure.
+    st_level_mV   QRS bitiminden 60 ms sonraki genlik.
+    rr_disp       Olceklenmis medyan mutlak sapma / ortanca RR. Degisim
+                  katsayisi DEGILDIR ve klinik bir HRV endeksi degildir;
+                  kacan tek bir vuruya karsi dayanikli oldugu icin
+                  secilmistir ve gercek ile uretilmis kayitlari
+                  KARSILASTIRMAK icindir.
+
+    DIKKAT: veri 100 Hz, zaman cozunurlugu 10 ms. Bu olcumler klinik cihaz
+    olcumunden kabadir ve GERCEK veriyle karsilastirilmak uzere verilmistir.
     """
-    from scipy.signal import find_peaks, peak_widths
     li = CANON_12.index(lead)
     n_beats, widths, prom = [], [], []
+    hrs, qdur, stl, rrd = [], [], [], []
     for i in range(x12.shape[0]):
         s = x12[i, li]
         s = s - np.median(s)
-        h = max(0.25 * np.percentile(np.abs(s), 99), 1e-3)
-        pk, props = find_peaks(s, height=h, distance=int(0.25 * fs))
+        pk = detect_r(s, fs)
         n_beats.append(len(pk))
         if len(pk):
-            w = peak_widths(s, pk, rel_height=0.5)[0]
-            widths.append(np.median(w) / fs * 1000.0)     # ms
-            prom.append(float(np.median(props["peak_heights"])))
+            prom.append(float(np.median(np.abs(s[pk]))))
+
+        # --- QRS suresi ve ST duzeyi ---
+        # Taban olarak seridin genel ortancasi kullanilir (yukarida cikarildi).
+        # PR penceresi (R'den 80-40 ms once) KULLANILMAZ: 80 ms'den genis bir
+        # QRS o pencereye tasar ve tabani kendi icinden hesaplatir, bu da
+        # genis QRS'leri sistematik olarak kisa olcturur.
+        def span(r, frac, lim_ms=200.0):
+            """|s| degeri, R genliginin frac katinin altina indigi noktalar
+            arasi genislik (ms) ve sag kesisimin tam ornek konumu.
+
+            Esik gecisi iki ornek arasinda DOGRUSAL ARA DEGERLE bulunur.
+            Ara deger olmadan 100 Hz'de genislik yalniz 10 ms'nin katlari
+            olabiliyor ve %50 esikte olcu her kaynakta 30 ms'ye cokup ayirt
+            etme gucunu tamamen yitiriyor. (scipy peak_widths ara deger
+            kullandigi icin kesirli deger veriyordu; onu birakma nedenimiz
+            negatif kutuplu QRS'lerde bozuk deger dondurmesiydi, cozunurluk
+            degil.)
+            """
+            a = np.abs(s)
+            amp = float(a[r])
+            if amp < 1e-6:
+                return None
+            thr, lim = frac * amp, int(lim_ms / 1000.0 * fs)
+
+            def cross(i0, step):
+                i = i0
+                while 0 <= i + step < len(a) and \
+                        abs(i + step - r) <= lim and a[i + step] > thr:
+                    i += step
+                j = i + step
+                if not (0 <= j < len(a)):
+                    return float(i)
+                hi, lo = a[i], a[j]
+                if hi <= lo:
+                    return float(j)
+                f = (hi - thr) / (hi - lo)
+                return float(i) + step * min(max(f, 0.0), 1.0)
+
+            left = cross(r, -1)
+            right = cross(r, +1)
+            return (right - left) / fs * 1000.0, right
+
+        dur_i, st_i, half_i = [], [], []
+        for r in pk:
+            # R yari genisligi: %50 esik. Onceki surum scipy peak_widths
+            # kullaniyordu; yeni dedektor tepeyi |s| uzerinde sectigi icin
+            # baskin negatif QRS'li kayitlarda o cagri "prominence of 0"
+            # uyarisi verip bozuk deger donduruyordu. Ayni esik yuruyusu
+            # her iki kutup icin de tanimli.
+            h = span(r, 0.50)
+            if h is not None:
+                half_i.append(h[0])
+            q = span(r, 0.10)
+            if q is None:
+                continue
+            dur_i.append(q[0])
+            j = int(round(q[1])) + int(0.06 * fs)
+            if 0 <= j < len(s):
+                st_i.append(float(s[j]))
+        if half_i:
+            widths.append(float(np.median(half_i)))
+        if dur_i:
+            qdur.append(float(np.median(dur_i)))
+        if st_i:
+            stl.append(float(np.median(st_i)))
+
+        # --- ritim ---
+        if len(pk) >= 3:
+            rr = np.diff(pk) / fs
+            med = float(np.median(rr))
+            if med > 0:
+                hrs.append(60.0 / med)
+                mad = float(np.median(np.abs(rr - med))) * 1.4826
+                rrd.append(mad / med)
+
+    def med(v):
+        return float(np.median(v)) if len(v) else float("nan")
+
     return {
         "beats_per_10s": float(np.mean(n_beats)),
-        "hr_bpm": float(np.mean(n_beats)) * 6.0,
-        # DIKKAT: bu klinik QRS SURESI (Q basi - S sonu, 80-100 ms) DEGIL.
-        # peak_widths(rel_height=0.5) R tepesinin yari-prominans genisligini
-        # olcer; sivri bir R dalgasi icin ~25-35 ms cikar. Karsilastirma
-        # GERCEK veriyle yapilmali, klinik normlarla degil.
-        "r_halfwidth_ms": float(np.median(widths)) if widths else float("nan"),
-        "r_amp_mV": float(np.median(prom)) if prom else float("nan"),
+        "hr_bpm": med(hrs),
+        # DIKKAT: bu klinik QRS SURESI degil; R genliginin %50'sinde
+        # olculen genisliktir ve sivri bir R icin ~25-35 ms cikar.
+        "r_halfwidth_ms": med(widths),
+        "r_amp_mV": med(prom),
+        "qrs_dur_ms": med(qdur),
+        "st_level_mV": med(stl),
+        "rr_disp": med(rrd),
+        "n_rr": len(rrd),
     }
 
 
@@ -209,9 +337,38 @@ def main():
         print(f"  {k:<10}: {m['hr_bpm']:5.1f} bpm   "
               f"R yari-gen. {m['r_halfwidth_ms']:6.1f} ms   "
               f"R genligi {m['r_amp_mV']:.3f} mV")
+        print(f"  {'':<10}  QRS suresi {m['qrs_dur_ms']:6.1f} ms   "
+              f"ST duzeyi {m['st_level_mV']:+.4f} mV   "
+              f"RR dagilimi {m['rr_disp']:.4f}  (n={m['n_rr']})")
     dfM = pd.DataFrame(mrows)[["Kaynak", "hr_bpm", "r_halfwidth_ms",
-                               "r_amp_mV", "beats_per_10s"]]
+                               "r_amp_mV", "beats_per_10s",
+                               "qrs_dur_ms", "st_level_mV", "rr_disp", "n_rr"]]
     print("  (GERCEK satiriyla karsilastirin; klinik QRS suresi degildir)")
+
+    # --- gercek veride mantik denetimi ---
+    g = next((r for r in mrows if "GERCEK" in r["Kaynak"].upper()), None)
+    if g is not None:
+        warn = []
+        if not (60.0 <= g["qrs_dur_ms"] <= 140.0):
+            warn.append(f"QRS suresi {g['qrs_dur_ms']:.1f} ms, "
+                        f"beklenen 60-140 ms")
+        if not (50.0 <= g["hr_bpm"] <= 100.0):
+            warn.append(f"kalp hizi {g['hr_bpm']:.1f} bpm, bir klinik "
+                        f"kohortun ORTANCASI icin beklenen 50-100 bpm. "
+                        f"Bu araligin ustu genellikle T dalgalarinin da "
+                        f"vuru sayilmasi demektir")
+        if abs(g["st_level_mV"]) > 0.30:
+            warn.append(f"ST duzeyi {g['st_level_mV']:+.3f} mV, "
+                        f"beklenen |ST| < 0.30 mV")
+        if warn:
+            print("\n  [!] GERCEK VERIDE MANTIK DENETIMI BASARISIZ:")
+            for w in warn:
+                print("      - " + w)
+            print("      Olcum tanimi hatali olabilir. Uretilmis veriyle "
+                  "karsilastirma yapmadan once duzeltilmeli.")
+        else:
+            print("  [OK] gercek veri fizyolojik araliklarda "
+                  "(QRS 60-140 ms, HR 50-100 bpm, |ST| < 0.30 mV)")
 
     # ---------------- S5 otokorelasyon ----------------
     print("\n[S5] Ritim yapisi (otokorelasyon tepe degeri)")

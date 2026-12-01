@@ -9,6 +9,11 @@ Referans makalenin protokolu (Bolum 4.5) birebir uygulanir:
     Baseline   : R-Train ile egit -> R-Test'te test et       (referans nokta)
     Sadakat    : R-Train ile egit -> G-Test'te test et       (fidelity)
     Cesitlilik : G-Train ile egit -> R-Test'te test et       (diversity)
+    Artirma    : R-Train + G-Train ile egit -> R-Test'te test (augmentation)
+
+Artirma protokolu --augment-ratios ile acilir. Sentetik ornekler gercek
+egitim kumesine EKLENIR (yerine gecmez); oran, gercek egitim kumesinin
+buyuklugune goredir. 0.5 -> gercegin yarisi kadar sentetik eklenir.
 
 Mantik:
   * Uretilen sinyaller gercege benziyorsa, gercek veriyle egitilmis
@@ -314,11 +319,22 @@ def compute_metrics(y_true: np.ndarray, y_prob: np.ndarray, thr=0.5) -> dict:
 # ============================================================================
 
 def train_classifier(name, train_h5, train_rows, train_lab,
-                     val_h5, val_rows, val_lab, n_out, args, device, tag=""):
-    """Doner: (model, parametre_sayisi, en_iyi_val_metrikleri)"""
+                     val_h5, val_rows, val_lab, n_out, args, device, tag="",
+                     extra_train=None):
+    """Doner: (model, parametre_sayisi, en_iyi_val_metrikleri)
+
+    extra_train: (h5, rows, labels) ucluzu. Verilirse egitim kumesine EKLENIR.
+    Artirma protokolu bunu kullanir; her alt kume kendi HDF5 dosyasini tembel
+    actigi icin birlestirme guvenlidir.
+    """
     model = build_classifier(name, n_out).to(device)
     n_par = sum(p.numel() for p in model.parameters())
-    tr = DataLoader(ArrayECG(train_h5, train_rows, train_lab, augment=True),
+    tr_ds = ArrayECG(train_h5, train_rows, train_lab, augment=True)
+    if extra_train is not None:
+        from torch.utils.data import ConcatDataset
+        tr_ds = ConcatDataset([tr_ds,
+                               ArrayECG(*extra_train, augment=True)])
+    tr = DataLoader(tr_ds,
                     batch_size=args.batch, shuffle=True,
                     num_workers=args.workers, drop_last=True,
                     pin_memory=device.type == "cuda")
@@ -395,8 +411,38 @@ def main():
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--augment-ratios", type=float, nargs="*", default=[],
+                    help="artirma protokolu: gercek egitim kumesine eklenecek "
+                         "sentetik oranlari, orn. 0.25 0.5 1.0 2.0")
+    ap.add_argument("--oversample-ratios", type=float, nargs="*", default=[],
+                    help="asiri ornekleme kolu: gercek egitim kumesine "
+                         "AZINLIK SINIFLARINDAN cogaltilarak eklenecek gercek "
+                         "ornek oranlari, orn. 0.25 0.5 1.0. Artirma koluyla "
+                         "ayni egitim butcesini verir, tek fark eklenen "
+                         "orneklerin sentetik degil gercek olmasi.")
     ap.add_argument("--n-boot", type=int, default=1000,
                     help="bootstrap tekrar sayisi (guven araligi icin)")
+    ap.add_argument("--aug-match-source", action="store_true",
+                    help="Artirma havuzunu, gercek EGITIM kumesinde kalan "
+                         "kayitlardan uretilmis sentetik orneklere kisitla "
+                         "(source_record eslesmesi). Boylece artirma ve "
+                         "cogaltma kollari ayni kosul kumesini paylasir ve "
+                         "artirma kolu, tabanin gormedigi kayitlarin "
+                         "kosullarina erisemez. Cikti dosyalarina __ms eki "
+                         "konur.")
+    ap.add_argument("--skip-diversity", action="store_true",
+                    help="Cesitlilik kolunu (G-Train ile egitim) atla. "
+                         "Az veri modunda bu kol tam sentetik egitim "
+                         "kumesini kullanmaya devam edecegi icin tam veri "
+                         "kosusuyla ayni sayiyi uretir ve bosa zaman harcar.")
+    ap.add_argument("--real-fraction", type=float, default=1.0,
+                    help="Gercek EGITIM kumesinin kullanilacak orani. "
+                         "1.0 disinda bir deger verildiginde cikti dosyalari "
+                         "__rf<oran> ekiyle yazilir, tam veri kosusunun "
+                         "uzerine yazilmaz. Az veri rejiminde artirma "
+                         "sinamasi icin. Bu modda yalniz taban ve artirma "
+                         "kollari anlamlidir; cesitlilik kolu tam sentetik "
+                         "egitim kumesini kullanmaya devam eder.")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--device",
                     default="cuda" if torch.cuda.is_available() else "cpu")
@@ -421,7 +467,40 @@ def main():
     for s in ("train", "val", "test"):
         print(f"  {s:<6}: gercek {len(R[s][1]):>6}   uretilen {len(G[s][1]):>6}")
 
-    rows, t0 = [], time.time()
+    # az veri rejimi: gercek egitim kumesini kucult
+    sfx = "" if args.real_fraction >= 1.0 else f"__rf{args.real_fraction:g}"
+    if args.aug_match_source:
+        sfx += "__ms"
+    if args.real_fraction < 1.0:
+        _h5, _rw, _lb = R["train"]
+        _k = max(1, int(round(len(_rw) * args.real_fraction)))
+        _sel = np.sort(np.random.default_rng(args.seed).choice(
+            len(_rw), size=_k, replace=False))
+        R["train"] = (_h5, _rw[_sel], _lb[_sel])
+        print(f"  [az veri] gercek egitim kumesi "
+              f"{args.real_fraction:.0%}: {len(_rw)} -> {_k}")
+        print(f"  [az veri] cikti eki: {sfx}")
+
+    # artirma havuzunu, kalan gercek egitim kayitlarinin kosullariyla kisitla
+    if args.aug_match_source:
+        _rm = pd.read_csv(PREP_DIR / f"{args.dataset}_meta.csv")
+        _gm = pd.read_csv(GEN_DIR / f"{args.gen}_meta.csv")
+        if "source_record" not in _gm.columns:
+            raise SystemExit("[hata] uretilmis meta dosyasinda "
+                             "source_record kolonu yok, kaynak eslesmesi "
+                             "yapilamaz")
+        _keep = set(_rm["record"].astype(str).to_numpy()[R["train"][1]])
+        _gh5, _gr, _gl = G["train"]
+        _src = _gm["source_record"].astype(str).to_numpy()[_gr]
+        _pool = np.where(np.isin(_src, list(_keep)))[0]
+        if len(_pool) == 0:
+            raise SystemExit("[hata] kaynak eslesmeli havuz bos")
+        G["train"] = (_gh5, _gr[_pool], _gl[_pool])
+        print(f"  [kaynak eslesmeli] sentetik havuz "
+              f"{len(_gr)} -> {len(_pool)}")
+        print(f"  [kaynak eslesmeli] cikti eki: {sfx}")
+
+    rows, aug_rows, os_rows, t0 = [], [], [], time.time()
     for cname in args.classifiers:
         print(f"\n{'='*78}\n[{cname}]\n{'='*78}")
 
@@ -432,9 +511,9 @@ def main():
             R["val"][0], R["val"][1], R["val"][2], n_out, args, device)
         pd_dir = RESULTS_DIR / "predictions"
         base = test_on(mR, *R["test"], args, device,
-                       save_as=pd_dir / f"{args.gen}__{cname}__base.npz")
+                       save_as=pd_dir / f"{args.gen}{sfx}__{cname}__base.npz")
         fid = test_on(mR, *G["test"], args, device,
-                      save_as=pd_dir / f"{args.gen}__{cname}__fid.npz")
+                      save_as=pd_dir / f"{args.gen}{sfx}__{cname}__fid.npz")
         ci = lambda m: (f"F1={m['F1']*100:.2f} "
                         f"[{m['F1_lo']:.2f}-{m['F1_hi']:.2f}]")
         print(f"    Baseline (R->R): Acc={base['subset_acc']*100:.2f} "
@@ -443,16 +522,24 @@ def main():
               f"{ci(fid)} AUC={fid['AUC']*100:.2f}")
 
         # --- Cesitlilik : G-Train ile egit ---
-        print("  G-Train ile egitiliyor...")
-        mG, _, mG_val = train_classifier(
-            cname, G["train"][0], G["train"][1], G["train"][2],
-            G["val"][0], G["val"][1], G["val"][2], n_out, args, device)
-        div = test_on(mG, *R["test"], args, device,
-                      save_as=pd_dir / f"{args.gen}__{cname}__div.npz")
-        print(f"    Cesitlilik (G->R): Acc={div['subset_acc']*100:.2f} "
-              f"{ci(div)} AUC={div['AUC']*100:.2f}")
-        print(f"    (%95 GA genisligi: sadakat F1 +-{fid['F1_ci_width']/2:.2f} pt, "
-              f"cesitlilik F1 +-{div['F1_ci_width']/2:.2f} pt)")
+        if args.skip_diversity:
+            # div sonradan sabit anahtarlarla okunuyor, mG_val ise .get ile:
+            # ayni anahtar kumesini nan ile kur, mG_val'i bos sozluk yap.
+            div = {k: float("nan") for k in base}
+            mG_val = {}
+            print("  [atlandi] cesitlilik kolu (--skip-diversity)")
+        else:
+            print("  G-Train ile egitiliyor...")
+            mG, _, mG_val = train_classifier(
+                cname, G["train"][0], G["train"][1], G["train"][2],
+                G["val"][0], G["val"][1], G["val"][2], n_out, args, device)
+            div = test_on(mG, *R["test"], args, device,
+                          save_as=pd_dir / f"{args.gen}{sfx}__{cname}__div.npz")
+            print(f"    Cesitlilik (G->R): Acc={div['subset_acc']*100:.2f} "
+                  f"{ci(div)} AUC={div['AUC']*100:.2f}")
+            print(f"    (%95 GA genisligi: sadakat F1 "
+                  f"+-{fid['F1_ci_width']/2:.2f} pt, cesitlilik F1 "
+                  f"+-{div['F1_ci_width']/2:.2f} pt)")
 
         # --- SAGLIK KONTROLLERI ---
         # Sadakat baseline'i GECEMEZ. Geciyorsa uretilen sinyaller etiket
@@ -476,6 +563,91 @@ def main():
             print(f"    [!!] {w}")
         if not warn:
             print("    [OK] saglik kontrolleri gecti")
+
+        # --- Artirma : R-Train + G-Train ile egit -> R-Test ---
+        for ratio in args.augment_ratios:
+            gh5, grows, glab = G["train"]
+            k = int(round(ratio * len(R["train"][1])))
+            if k < 1:
+                continue
+            arng = np.random.default_rng(args.seed)
+            if k >= len(grows):
+                sel = np.arange(len(grows))
+                eff = len(grows) / len(R["train"][1])
+                print(f"  [i] oran {ratio}: sentetik kume yetmiyor, "
+                      f"tamami kullaniliyor (etkin oran {eff:.2f})")
+            else:
+                sel = np.sort(arng.choice(len(grows), size=k, replace=False))
+            print(f"  R-Train + {len(sel)} sentetik (oran {ratio}) ile "
+                  f"egitiliyor...")
+            mA, _, _ = train_classifier(
+                cname, R["train"][0], R["train"][1], R["train"][2],
+                R["val"][0], R["val"][1], R["val"][2], n_out, args, device,
+                extra_train=(gh5, grows[sel], glab[sel]))
+            aug = test_on(mA, *R["test"], args, device,
+                          save_as=pd_dir / f"{args.gen}{sfx}__{cname}__aug{ratio}.npz")
+            print(f"    Artirma  (R+G->R): Acc={aug['subset_acc']*100:.2f} "
+                  f"{ci(aug)} AUC={aug['AUC']*100:.2f}  "
+                  f"(baseline F1 {base['F1']*100:.2f})")
+            aug_rows.append({
+                "Dataset": args.dataset, "Classifier": cname,
+                "Model": args.gen, "Ratio": ratio,
+                "N_real": len(R["train"][1]), "N_synth": len(sel),
+                "Base_F1(%)": base["F1"] * 100,
+                "Aug_Acc(%)": aug["subset_acc"] * 100,
+                "Aug_F1(%)": aug["F1"] * 100, "Aug_AUC(%)": aug["AUC"] * 100,
+                "Aug_F1_lo": aug["F1_lo"], "Aug_F1_hi": aug["F1_hi"],
+                "Aug_AUC_lo": aug["AUC_lo"], "Aug_AUC_hi": aug["AUC_hi"],
+                "Delta_F1(pt)": (aug["F1"] - base["F1"]) * 100,
+                "Delta_AUC(pt)": (aug["AUC"] - base["AUC"]) * 100,
+            })
+
+        # --- Asiri ornekleme : R-Train + cogaltilmis gercek ornekler -> R-Test ---
+        # Hakem 3'un istedigi kontrol kolu. Artirma koluyla AYNI egitim
+        # butcesini kullanir; tek fark eklenen orneklerin sentetik degil,
+        # azinlik siniflarindan cogaltilmis gercek ornekler olmasi. Boylece
+        # "sentetik veri mi yardim etti, yoksa fazladan gradyan adimi mi"
+        # sorusu ayrilabilir.
+        for ratio in args.oversample_ratios:
+            rh5, rrows, rlab = R["train"]
+            k = int(round(ratio * len(rrows)))
+            if k < 1:
+                continue
+            orng = np.random.default_rng(args.seed)
+            # ters sinif frekansi agirligi: nadir etiket tasiyan kayit daha sik
+            freq = np.asarray(rlab).sum(axis=0).astype(float)
+            pos = freq[freq > 0]
+            freq[freq == 0] = pos.min() if len(pos) else 1.0
+            inv = 1.0 / freq
+            w = (np.asarray(rlab) * inv).max(axis=1).astype(float)
+            w[w <= 0] = float(inv.mean())
+            w = w / w.sum()
+            sel = np.sort(orng.choice(len(rrows), size=k, replace=True, p=w))
+            print(f"  R-Train + {len(sel)} cogaltilmis gercek "
+                  f"(oran {ratio}) ile egitiliyor...")
+            mO, _, _ = train_classifier(
+                cname, R["train"][0], R["train"][1], R["train"][2],
+                R["val"][0], R["val"][1], R["val"][2], n_out, args, device,
+                extra_train=(rh5, rrows[sel], rlab[sel]))
+            ovs = test_on(mO, *R["test"], args, device,
+                          save_as=pd_dir / f"{args.gen}{sfx}__{cname}__ovs{ratio}.npz")
+            print(f"    Asiri ornekleme (R+R->R): "
+                  f"Acc={ovs['subset_acc']*100:.2f} {ci(ovs)} "
+                  f"AUC={ovs['AUC']*100:.2f}  "
+                  f"(baseline F1 {base['F1']*100:.2f})")
+            os_rows.append({
+                "Dataset": args.dataset, "Classifier": cname,
+                "Model": args.gen, "Ratio": ratio,
+                "N_real": len(rrows), "N_added": len(sel),
+                "N_unique_added": int(len(np.unique(sel))),
+                "Base_F1(%)": base["F1"] * 100,
+                "Ovs_Acc(%)": ovs["subset_acc"] * 100,
+                "Ovs_F1(%)": ovs["F1"] * 100, "Ovs_AUC(%)": ovs["AUC"] * 100,
+                "Ovs_F1_lo": ovs["F1_lo"], "Ovs_F1_hi": ovs["F1_hi"],
+                "Ovs_AUC_lo": ovs["AUC_lo"], "Ovs_AUC_hi": ovs["AUC_hi"],
+                "Delta_F1(pt)": (ovs["F1"] - base["F1"]) * 100,
+                "Delta_AUC(pt)": (ovs["AUC"] - base["AUC"]) * 100,
+            })
 
         rows.append({
             "Dataset": args.dataset, "Classifier": cname,
@@ -506,7 +678,7 @@ def main():
             df[f"{pre}/Base_{met.split('(')[0]}"] = (
                 df[f"{pre}_{met}"] / df[f"Base_{met}"])
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    rep = ExcelReport(RESULTS_DIR / f"EVAL_{args.gen}.xlsx",
+    rep = ExcelReport(RESULTS_DIR / f"EVAL_{args.gen}{sfx}.xlsx",
                       meta={"Asama": "4b - hastalik teshis duzeyi",
                             "Veri seti": args.dataset, "Uretilen": args.gen,
                             "Siniflandirici epoch": args.epochs,
@@ -520,6 +692,21 @@ def main():
                    sheet="T4_teshis")
     rep.add_table("tam_sonuclar", df,
                   caption="Baseline dahil tum metrikler (subset ve label acc).")
+    if aug_rows:
+        rep.add_table("T15_artirma", pd.DataFrame(aug_rows),
+                      caption="Artirma protokolu: gercek egitim kumesine "
+                              "sentetik ornekler EKLENEREK egitim, gercek "
+                              "test kumesinde olcum. Delta sutunlari ayni "
+                              "siniflandiricinin yalniz gercek veriyle "
+                              "egitilmis haline gore farki verir.")
+    if os_rows:
+        rep.add_table("T16_asiri_ornekleme", pd.DataFrame(os_rows),
+                      caption="Asiri ornekleme kontrol kolu: gercek egitim "
+                              "kumesine, ters sinif frekansi agirligiyla "
+                              "secilmis GERCEK ornekler cogaltilarak "
+                              "eklenir. Artirma koluyla ayni egitim "
+                              "butcesini kullanir; tek fark eklenen "
+                              "orneklerin sentetik olmamasi.")
     print(f"\n[Excel] {rep.save()}")
 
     # sekil
@@ -540,7 +727,7 @@ def main():
         if i == 0:
             ax.legend(fontsize=7)
     fig.tight_layout()
-    save_figure(fig, RESULTS_DIR / "figures" / f"eval_{args.gen}")
+    save_figure(fig, RESULTS_DIR / "figures" / f"eval_{args.gen}{sfx}")
     print(f"[Sekil] {RESULTS_DIR/'figures'}")
 
 

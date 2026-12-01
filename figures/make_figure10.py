@@ -39,8 +39,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-PREP = Path("prepared")
-GEN = Path("generated")
+PREP = Path("prepare_data_calisma_2")
+GEN = Path("generated_calisma_2")
 OUT = Path("paper/figures")
 DPI = 400
 FS = 100

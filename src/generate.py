@@ -133,6 +133,10 @@ def apply_scenario(cond: dict, scenario: str, n_classes: int,
         g_null = torch.ones(B, device=device)
     elif scenario == "only_psi":
         d_null = torch.ones(B, device=device)
+    elif scenario == "no_age":
+        a_null = torch.ones(B, device=device)
+    elif scenario == "no_sex":
+        g_null = torch.ones(B, device=device)
     elif scenario == "perturbed":
         dis = cond["disease"].clone()
         flip = torch.from_numpy(rng.random(B) < 0.30).to(device)
@@ -238,6 +242,12 @@ def generate(args):
                 else f"__g{args.guidance_disease}")
     if args.limit > 0:
         tag += f"__n{args.limit}"
+    # Varsayilan disinda bir tohum ayri bir cikti uretir. Sentetik-sentetik
+    # degiskenlik olcumu, ayni kosullar altinda ikinci bir ornekleme gerektirir;
+    # bu ancak --limit verilmeden (tam kume) anlamlidir, cunku --limit ile
+    # alt orneklem secimi de ayni tohumdan surulur.
+    if args.seed != 42:
+        tag += f"__s{args.seed}"
 
     import h5py
     h5 = h5py.File(GEN_DIR / f"{tag}.h5", "w")
@@ -436,7 +446,8 @@ def main():
     p.add_argument("--dataset", default="ptbxl", choices=list(DATASET_CLASSES))
     p.add_argument("--dm-name", default="M1_leadtcn")
     p.add_argument("--scenario", default="baseline",
-                   choices=["baseline", "only_dl", "only_psi", "perturbed"])
+                   choices=["baseline", "only_dl", "only_psi", "perturbed",
+                            "no_age", "no_sex"])
     p.add_argument("--ddim", type=int, default=None,
                    help="None -> tam DDPM (1000 adim). 250 iyi bir denge.")
     p.add_argument("--batch", type=int, default=64)

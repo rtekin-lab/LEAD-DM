@@ -219,33 +219,43 @@ def fig_diversity_scale(L):
     ax = axes[0]
     models = ["WaveGAN", "Pulse2Pulse", "SSSD-ECG", "DSAT-ECG", "FlowECG",
               "CDM-DL-PSI", "LEAD-DM"]
-    vals = [0.2810, 0.2893, 0.2655, 0.2657, 0.2682, 0.2531, 0.2706]
+    # LEAD-DM ve referans, duzeltilmis match_real_pairs ornekleminden
+    # (erken kesme kapali, PTB-XL'de 21 011 cift). Eski hatali degerler
+    # 0.2706 ve 0.3259'du; bkz. FAZ2_RAPORU 7.3.
+    vals = [0.2810, 0.2893, 0.2655, 0.2657, 0.2682, 0.2531, 0.2701]
     cols = [C["grey"]] * 6 + [C["blue"]]
     ax.barh(np.arange(7), vals, color=cols, height=0.62)
-    ax.axvline(0.3259, color=C["orange"], ls="--", lw=1.2)
-    ax.text(0.3275, 0.1, L["real_real"], color=C["orange"], fontsize=6.8,
+    ax.axvline(0.3003, color=C["orange"], ls="--", lw=1.2)
+    ax.text(0.3018, 0.1, L["real_real"], color=C["orange"], fontsize=6.8,
             rotation=90, va="bottom")
     ax.set_yticks(np.arange(7)); ax.set_yticklabels(models, fontsize=7)
-    ax.invert_yaxis(); ax.set_xlabel("RMSE"); ax.set_xlim(0.20, 0.355)
+    ax.invert_yaxis(); ax.set_xlabel("RMSE"); ax.set_xlim(0.20, 0.329)
     ax.grid(True, axis="x")
     ax.set_title("(a) " + L["raw_rmse"], loc="left")
 
-    # (b) olcek
+    # (b) Denklem (15) kosullu degiskenlik olcegi. Degerler ve %95 onyukleme
+    # araliklari Tablo 1 ile aynidir; PTB-XL araligi hasta yeniden
+    # orneklemesinden gelir. pi ve 0.7071 cokme cizgisi burada yoktur:
+    # ikisi de uzaklik orani rho'ya aittir, varyans olceginde cokme 0'dir.
     ax = axes[1]
-    ax.set_xlim(0.66, 1.04); ax.set_ylim(-0.6, 3.4)
-    ax.axvspan(0.66, 0.7071, color=C["orange"], alpha=0.10)
-    ax.axvline(0.7071, color=C["orange"], lw=1.2)
+    ax.set_xlim(0.0, 1.14); ax.set_ylim(-0.65, 2.65)
+    ax.axvline(0.0, color=C["orange"], lw=1.2)
     ax.axvline(1.0, color=C["green"], lw=1.2)
-    ax.text(0.7071, 3.45, L["collapse"], ha="center", fontsize=6.9,
+    ax.text(0.015, 2.72, L["no_cond_var"], ha="left", fontsize=6.9,
             color=C["orange"])
-    ax.text(1.0, 3.45, L["full_div"], ha="center", fontsize=6.9,
+    ax.text(1.0, 2.72, L["equal_var"], ha="center", fontsize=6.9,
             color=C["green"])
-    pts = [("Chapman", 0.871, 56), ("PTB-XL", 0.831, 42), ("CPSC2018", 0.822, 39)]
-    for i, (nm, r, pi) in enumerate(pts):
-        ax.plot([r], [i], "o", ms=7, color=C["blue"], zorder=3)
-        ax.plot([0.7071, r], [i, i], color=C["blue"], lw=1.1, alpha=0.45)
-        ax.text(r + 0.008, i, f"{nm}  $\\pi$={pi}%", va="center", fontsize=7)
-    ax.set_yticks([]); ax.set_xlabel(r"$\rho=\mathrm{RMSE}_{gen}/\mathrm{RMSE}_{real-real}$")
+    pts = [("PTB-XL", 0.614, 0.590, 0.640),
+           ("CPSC2018", 0.707, 0.660, 0.753),
+           ("Chapman", 0.718, 0.678, 0.759)]
+    for i, (nm, v, lo, hi) in enumerate(pts):
+        y = 2 - i
+        ax.errorbar([v], [y], xerr=[[v - lo], [hi - v]], fmt="o", ms=6,
+                    color=C["blue"], ecolor=C["blue"], elinewidth=1.3,
+                    capsize=2.6, zorder=3)
+        ax.text(0.045, y + 0.26, f"{nm}  {v:.3f} [{lo:.3f}, {hi:.3f}]",
+                ha="left", va="bottom", fontsize=6.6)
+    ax.set_yticks([]); ax.set_xlabel(r"$\mathrm{Var}(S\mid c)\,/\,\mathrm{Var}(R\mid c)$")
     ax.grid(True, axis="x")
     ax.set_title("(b) " + L["div_pos"], loc="left")
     fig.tight_layout()
@@ -306,43 +316,54 @@ def fig_guidance(L):
 # F6 — Negatif kontroller
 # ============================================================================
 def fig_negative_controls(L):
-    fig, axes = plt.subplots(1, 3, figsize=(7.1, 2.5))
-    # (a) yas
+    """
+    Negatif kontroller. BUTUN degerler ayni 605 kayitlik altornekleme ait
+    (PHYSIO_ptbxl__M2_final__*__n6000 ve ilgili EVAL dosyalari), boylece
+    cubuklar Tablo 2 ile birebir ayni sayilari gosterir.
+
+    1 Aralik 2026 duzeltmesi: onceki surum (a) ve (b) panellerinde referans
+    olarak tam test bolmesindeki 9.04 ve 92.58 degerlerini ciziyordu; tablo
+    altornekleme cevrilince sekil ile tablo celisir hale gelmisti.
+    """
+    lab5 = [L["wh_none"], L["wh_age"], L["wh_sex"], L["wh_both"], L["wh_dx"]]
+    G, O, S = C["green"], C["orange"], C["sky"]
+    fig, axes = plt.subplots(1, 3, figsize=(7.4, 2.6))
+
+    # (a) yas okumasi
     ax = axes[0]
-    ax.bar([0, 1], [9.04, 13.81], color=[C["green"], C["orange"]], width=0.55)
+    ax.bar(range(5), [9.85, 13.95, 9.75, 13.81, 10.45],
+           color=[G, O, S, O, S], width=0.62)
     ax.axhline(13.40, color="#B00000", ls="--", lw=1.1)
-    ax.text(1.48, 13.40, L["chance"], fontsize=6.8, color="#B00000",
-            va="center", ha="right")
-    ax.set_xticks([0, 1]); ax.set_xticklabels([L["all_cond"], L["no_age_sex"]],
-                                              fontsize=7)
+    ax.text(4.46, 13.40, L["chance"], fontsize=6.5, color="#B00000",
+            va="bottom", ha="right")
+    ax.set_xticks(range(5))
+    ax.set_xticklabels(lab5, fontsize=6.0, rotation=18, ha="right")
     ax.set_ylabel(L["age_mae"]); ax.set_ylim(0, 16); ax.grid(True, axis="y")
     ax.set_title("(a) " + L["age_ro"], loc="left")
-    # (b) cinsiyet
+
+    # (b) cinsiyet okumasi
     ax = axes[1]
-    # M2_final olcumu (PHYSIO_ptbxl__M2_final__gall1.25): 92.58
-    ax.bar([0, 1], [92.58, 46.74], color=[C["green"], C["orange"]], width=0.55)
+    ax.bar(range(5), [87.42, 86.42, 48.47, 46.74, 85.63],
+           color=[G, S, O, O, S], width=0.62)
     ax.axhline(50, color="#B00000", ls="--", lw=1.1)
-    ax.text(1.48, 50, L["chance"], fontsize=6.8, color="#B00000",
+    ax.text(4.46, 50, L["chance"], fontsize=6.5, color="#B00000",
             va="bottom", ha="right")
-    ax.set_xticks([0, 1]); ax.set_xticklabels([L["all_cond"], L["no_age_sex"]],
-                                              fontsize=7)
+    ax.set_xticks(range(5))
+    ax.set_xticklabels(lab5, fontsize=6.0, rotation=18, ha="right")
     ax.set_ylabel(L["sex_auc"]); ax.set_ylim(0, 105); ax.grid(True, axis="y")
     ax.set_title("(b) " + L["sex_ro"], loc="left")
-    # (c) hastalik
+
+    # (c) tani okumasi — yalniz bu uc kol icin tani olcumu yapildi
     ax = axes[2]
-    ax.bar([0, 1, 2], [88.28, 88.02, 52.22],
-           color=[C["green"], C["sky"], C["orange"]], width=0.6)
+    ax.bar(range(3), [88.28, 88.02, 52.22], color=[G, S, O], width=0.6)
     ax.axhline(50, color="#B00000", ls="--", lw=1.1)
-    ax.text(2.48, 50, L["chance"], fontsize=6.8, color="#B00000",
+    ax.text(2.46, 50, L["chance"], fontsize=6.5, color="#B00000",
             va="bottom", ha="right")
-    ax.set_xticks([0, 1, 2])
-    ax.set_xticklabels([L["all_cond"], L["no_age_sex"], L["no_dx"]], fontsize=7)
+    ax.set_xticks(range(3))
+    ax.set_xticklabels([L["wh_none"], L["wh_both"], L["wh_dx"]], fontsize=6.2)
     ax.set_ylabel(L["dx_auc"]); ax.set_ylim(0, 105); ax.grid(True, axis="y")
     ax.set_title("(c) " + L["dx_ro"], loc="left")
-    ax.annotate("", xy=(1, 92), xytext=(0, 92),
-                arrowprops=dict(arrowstyle="<->", lw=0.9, color="#444444"))
-    ax.text(0.5, 94.5, L["unchanged"], ha="center", fontsize=6.6,
-            color="#444444")
+
     fig.tight_layout()
     save(fig, "fig7_negative_controls")
 
@@ -430,8 +451,8 @@ LAB_EN = dict(
     rmse_uv="RMSE ($\\mu$V)", rel_err_y="RMSE / lead RMS (%)",
     abs_err="absolute error", rel_err="relative error", limb="limb leads",
     real_real="real–real reference", raw_rmse="raw RMSE (PTB-XL)",
-    collapse="mean collapse", full_div="full diversity",
-    div_pos="diversity position",
+    no_cond_var="no conditional variability", equal_var="equal variance",
+    div_pos="conditional variability scale",
     baseline="baseline", fidelity="Fidelity", diversity="Diversity",
     selected="selected", shortcut="label shortcut",
     guid_w="guidance weight $w$", macro_f1="macro F1 (%)",
@@ -439,7 +460,9 @@ LAB_EN = dict(
     gval="synthetic val.", rval="real val.", val_auc="validation AUC (%)",
     separab="separability of synthetic data",
     chance="chance", all_cond="all", no_age_sex="age+sex\nwithheld",
-    no_dx="diagnosis\nwithheld", age_mae="age MAE (yr)",
+    no_dx="diagnosis\nwithheld", wh_none="none", wh_age="age",
+    wh_sex="sex", wh_both="age+sex", wh_dx="diagnosis",
+    age_mae="age MAE (yr)",
     sex_auc="sex AUC (%)", dx_auc="diagnosis AUC (%)",
     age_ro="age readout", sex_ro="sex readout", dx_ro="diagnosis readout",
     unchanged="unchanged",
@@ -467,8 +490,8 @@ LAB_TR = dict(
     rel_err_y="RMSE / derivasyon RMS (%)",
     abs_err="mutlak hata", rel_err="goreli hata", limb="uzuv derivasyonlari",
     real_real="gercek–gercek referans", raw_rmse="ham RMSE (PTB-XL)",
-    collapse="ortalamaya cokme", full_div="tam cesitlilik",
-    div_pos="cesitlilik konumu",
+    no_cond_var="sifir kosullu degiskenlik", equal_var="esit varyans",
+    div_pos="kosullu degiskenlik olcegi",
     baseline="taban", fidelity="Sadakat", diversity="Cesitlilik",
     selected="secilen", shortcut="etiket kisayolu",
     guid_w="yonlendirme agirligi $w$", macro_f1="makro F1 (%)",
@@ -476,7 +499,9 @@ LAB_TR = dict(
     gval="sentetik dogrulama", rval="gercek dogrulama",
     val_auc="dogrulama AUC (%)", separab="sentetik verinin ayristirilabilirligi",
     chance="sans", all_cond="tumu", no_age_sex="yas+cinsiyet\nesirgendi",
-    no_dx="tani\nesirgendi", age_mae="yas MAE (yil)",
+    no_dx="tani\nesirgendi", wh_none="yok", wh_age="yas",
+    wh_sex="cinsiyet", wh_both="yas+cinsiyet", wh_dx="tani",
+    age_mae="yas MAE (yil)",
     sex_auc="cinsiyet AUC (%)", dx_auc="tani AUC (%)",
     age_ro="yas okunumu", sex_ro="cinsiyet okunumu", dx_ro="tani okunumu",
     unchanged="degismedi",

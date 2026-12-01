@@ -43,9 +43,22 @@ src/
   run_ablations.py    ablation sweep
   compare_ablations.py  paired bootstrap
   collect_results.py  assembles the result tables
+  scale_analysis.py   conditional variability scale on the held-out test set
+  agg_check.py        aggregation-level check
+  simulate_scale.py   simulated validation of the variability scale
+  synth_variability.py  synthetic-to-synthetic variability
+  privacy_check.py    memorisation and membership inference
+  check_duplicates.py byte-level duplicate audit of the prepared splits
+  dedup_impact.py     effect of cross-split duplicates on classifier results
+  dup_label_check.py  label agreement inside duplicate groups
+  aug_paired.py       paired bootstrap for augmentation and oversampling
+  perclass_paired.py  per-class paired bootstrap
+  patient_overlap.py  same-patient check in the real-real reference
+  check_lead_reduction.py  lossless 12 to 8 lead reduction check
   diagnose_*.py       signal and latent diagnostics
   check_*.py          pre-flight shape and latent checks
 figures/              scripts for the result figures, which read from
+	make_qualitative_figure.py  randomly drawn qualitative records
                       results/ and generated/
 scripts/              dataset audit used before preprocessing
 ```
@@ -186,7 +199,28 @@ once, so the reported differences are conditional on the seed. The paired
 bootstrap quantifies test-set uncertainty but not run-to-run variability.
 
 ---
+## Which script produces which table
 
+| Table or figure | Script |
+|---|---|
+| Table 1, Table S5, Table S18 | `src/evaluate.py` |
+| Table 2 | `src/generate.py` with `--scenario no_age` and `--scenario no_sex`, then `src/physio_check.py` |
+| Table 3 | `src/aug_paired.py` |
+| Table S2 | `src/metrics.py`, `src/scale_analysis.py`, `src/synth_variability.py` |
+| Table S7 | `src/run_ablations.py`, `src/compare_ablations.py` |
+| Table S10 | `src/privacy_check.py` |
+| Table S11 | `src/perclass_paired.py` |
+| Table S12 | `src/diagnose_signal.py` |
+| Table S16 | `src/simulate_scale.py` |
+| Table S17 | `src/agg_check.py` |
+| Table S18 | `src/check_duplicates.py`, `src/dedup_impact.py`, `src/dup_label_check.py` |
+| Figures | `figures/make_paper_figures.py`, `figures/make_figure10.py`, `figures/make_qualitative_figure.py` |
+
+`scale_analysis.py` supersedes the variance-ratio output of `agg_check.py`.
+`agg_check.py` is retained because it produces the aggregation-level
+comparison reported in Table S17.
+
+---
 ## Citation
 
 ```bibtex

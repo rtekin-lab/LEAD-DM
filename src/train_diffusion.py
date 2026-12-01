@@ -113,6 +113,11 @@ def train(args):
         print("      Egitim bunun UZERINE yazacak. Farkli bir --name verin")
         print("      ya da bilerek yapiyorsaniz --overwrite ekleyin.")
         raise SystemExit(1)
+    # Cekirdek de kaydedilmeli: torch.manual_seed(args.seed) ile gercek
+    # kosu verilen cekirdegi kullaniyor, ama bu satir olmadan config.json
+    # her zaman varsayilan degeri yaziyordu ve ayri cekirdeklerle yapilan
+    # kosular dosya uzerinde ayirt edilemiyordu.
+    cfg.train.seed = args.seed
     cfg.train.dm_iters = args.iters
     cfg.train.dm_batch = args.batch
     cfg.train.dm_lr = args.lr
