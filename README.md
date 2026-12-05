@@ -31,6 +31,7 @@ controls in the paper possible.
 ## Repository layout
 
 ```
+run_all.sh            the whole pipeline in order, one stage at a time
 src/
   lead_dm/            model, data, diffusion and reporting modules
   prepare_data.py     three raw databases  ->  uniform HDF5
@@ -116,7 +117,7 @@ python scripts/ecg_dataset_audit.py --raw data/raw
 ## Reproducing the paper
 
 The pipeline runs in four stages. Stage 1 must finish before stage 2, because
-the diffusion model trains inside the frozen latent space.
+the diffusion model trains inside the frozen latent space. `run_all.sh` lists every command in the order it was run; `bash run_all.sh list` prints the stages.
 
 ### 1. Autoencoder
 
@@ -178,7 +179,7 @@ vector PDFs are in the published article.
 
 Model checkpoints are archived on Zenodo rather than in this repository, because
 they are too large for comfortable version control:
-[DOI to be added].
+[https://doi.org/10.5281/zenodo.22981930](https://doi.org/10.5281/zenodo.22981930).
 
 Download them into `runs/` to skip stages 1 and 2 and go straight to generation.
 

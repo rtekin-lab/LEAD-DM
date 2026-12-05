@@ -55,6 +55,7 @@ from sklearn.metrics import roc_auc_score
 
 from lead_dm.config import RESULTS_DIR
 from metrics import h5_gather, load_real, load_gen, _features
+from check_duplicates import duplicate_audit
 
 
 def nn_dist(query: np.ndarray, base: np.ndarray, drop_self: bool = False):
@@ -81,6 +82,9 @@ def main() -> None:
     ap.add_argument("--n-raw", type=int, default=1500,
                     help="ham sinyal kontrolunde kullanilacak kayit sayisi")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--no-twin", action="store_true",
+                    help="egitim/dogrulama tarafinda birebir esi olan TEST "
+                         "kayitlarini disla (Ek Tablo S18 duyarlilik analizi)")
     args = ap.parse_args()
 
     rng = np.random.default_rng(args.seed)
@@ -93,6 +97,19 @@ def main() -> None:
     sp = mr["split"].astype(str).to_numpy()
     i_tr = np.where(sp == "train")[0]
     i_te = np.where(sp == "test")[0]
+    # --no-twin: i_te'yi burada suzmek yeterli. F_te, d_te, d_te_g, oran ve
+    # uyelik AUC'sinin hepsi i_te'den turuyor, bu yuzden tek filtre noktasi
+    # tum zinciri kapsiyor. Egitim tarafi kasten dokunulmadan birakiliyor:
+    # soru, GERCEK TEST kaydinin egitimde ikizi olup olmadigi.
+    if args.no_twin:
+        _, _, leaked, _ = duplicate_audit(args.dataset)
+        before = len(i_te)
+        i_te = i_te[np.array([i not in leaked for i in i_te])]
+        print(f"[--no-twin] test kaydi {before} -> {len(i_te)} "
+              f"({before - len(i_te)} ikiz cikarildi)")
+        if len(i_te) == before:
+            print("[--no-twin] bu veri setinde bolmeler arasi kopya yok")
+
     print(f"gercek egitim: {len(i_tr)}   gercek test: {len(i_te)}   "
           f"uretilen: {len(ig)}")
 
@@ -156,11 +173,13 @@ def main() -> None:
            "feature_membership_auc": auc, "raw_n": int(n),
            "raw_ratio": raw_ratio, "raw_membership_auc": raw_auc,
            "distributions": rows}
-    p = RESULTS_DIR / f"PRIVACY_{args.gen}.json"
+    suffix = "_notwin" if args.no_twin else ""
+    out["no_twin"] = bool(args.no_twin)
+    p = RESULTS_DIR / f"PRIVACY_{args.gen}{suffix}.json"
     p.write_text(json.dumps(out, indent=2), encoding="utf-8")
-    pd.DataFrame(rows).to_excel(RESULTS_DIR / f"PRIVACY_{args.gen}.xlsx",
-                                index=False)
-    print(f"\nyazildi: results/PRIVACY_{args.gen}.json ve .xlsx")
+    pd.DataFrame(rows).to_excel(
+        RESULTS_DIR / f"PRIVACY_{args.gen}{suffix}.xlsx", index=False)
+    print(f"\nyazildi: results/PRIVACY_{args.gen}{suffix}.json ve .xlsx")
 
 
 if __name__ == "__main__":

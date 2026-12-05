@@ -57,6 +57,44 @@ def digest(block: np.ndarray) -> list[str]:
             for i in range(len(b))]
 
 
+def duplicate_audit(dataset: str, chunk: int = 2000):
+    """
+    Tek gecislik bayt duzeyi kopya denetimi. Karma YALNIZCA BIR KEZ alinir.
+
+    Doner: (groups, dup_rows, leaked_test, sp)
+      groups      {karma: [satir indeksi]}, yalnizca birden cok uyeli gruplar
+      dup_rows    herhangi bir kopya grubuna uye TUM satirlar (kume)
+      leaked_test egitim veya dogrulama tarafinda birebir esi olan TEST
+                  satirlari (kume). dedup_impact.py ile ayni tanim.
+      sp          bolme dizisi, meta sirasinda
+
+    Indeksler load_real'in dondurdugu MUTLAK satir indeksleridir, yani
+    privacy_check.py ve scale_analysis.py icindeki indekslerle dogrudan
+    karsilastirilabilir.
+    """
+    f, meta, _, _ = load_real(dataset)
+    sp = meta["split"].astype(str).to_numpy()
+    n = len(meta)
+    h = []
+    for s0 in range(0, n, chunk):
+        idx = np.arange(s0, min(s0 + chunk, n))
+        h.extend(digest(h5_gather(f["signals"], idx)))
+    f.close()
+
+    g = defaultdict(list)
+    for i, k in enumerate(h):
+        g[k].append(i)
+    groups = {k: v for k, v in g.items() if len(v) > 1}
+
+    dup_rows = {i for v in groups.values() for i in v}
+    leaked_test = set()
+    for v in groups.values():
+        kinds = set(sp[v])
+        if "test" in kinds and ({"train", "val"} & kinds):
+            leaked_test.update(i for i in v if sp[i] == "test")
+    return groups, dup_rows, leaked_test, sp
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", default="ptbxl")

@@ -59,6 +59,7 @@ import pandas as pd
 from lead_dm.config import RESULTS_DIR
 from metrics import (h5_gather, load_real, load_gen, _features,
                      coverage_recall, dtw_multilead, spectral_coherence)
+from check_duplicates import duplicate_audit
 
 
 # ---------------------------------------------------------------- yardimcilar
@@ -148,6 +149,9 @@ def main() -> None:
                     help="DTW ve SC de hesapla (ayni capalar uzerinden)")
     ap.add_argument("--band", type=int, default=25)
     ap.add_argument("--device", default="cuda")
+    ap.add_argument("--no-twin", action="store_true",
+                    help="bir kopya grubuna uye olan TUM gercek kayitlari "
+                         "disla (Ek Tablo S18 duyarlilik analizi)")
     ap.add_argument("--xlsx", action="store_true")
     args = ap.parse_args()
 
@@ -164,6 +168,20 @@ def main() -> None:
     # tek dogru kaynak gercek tablodur. Capalar ir'den kuruldugu icin uretim
     # tarafi otomatik olarak suzulmus olur.
     fr, mr, lr, ir = load_real(args.dataset, split)
+    # --no-twin: ir'yi burada suzmek yeterli. real_rows, partner ve anchors
+    # hepsi ir'den turuyor, bu yuzden tek filtre noktasi tum zinciri kapsiyor.
+    # privacy_check.py'den FARKLI bir kume kullaniliyor: orada yalnizca
+    # sizintili TEST kayitlari onemliydi, burada ise bir kopya grubunun IKI
+    # uyesi gercek-gercek referans cifti olarak secilebilir, bu yuzden
+    # gruplarin TUM uyeleri cikariliyor.
+    if args.no_twin:
+        _, dup_rows, _, _ = duplicate_audit(args.dataset)
+        before = len(ir)
+        ir = ir[np.array([i not in dup_rows for i in ir])]
+        print(f"[--no-twin] gercek kayit {before} -> {len(ir)} "
+              f"({before - len(ir)} kopya grubu uyesi cikarildi)")
+        if len(ir) == before:
+            print("[--no-twin] bu veri setinde birebir kopya yok")
     fa, ma, la, ia = load_gen(args.gen_a)
     print(f"gercek   : {len(ir)} kayit")
     print(f"uretim A : {args.gen_a}  ({len(ia)} kayit)")
@@ -315,6 +333,7 @@ def main() -> None:
         "patients": int(len(np.unique(patient[A[:, 0]]))) if patient is not None else None,
         "bootstrap_unit": unit, "n_boot": args.n_boot,
         "age_tol": args.age_tol, "seed": args.seed,
+        "no_twin": bool(args.no_twin),
         "rmse_pooled": {"rr": float(np.sqrt(m_rr.mean())),
                         "sr": float(np.sqrt(m_sr.mean())),
                         "ss": float(np.sqrt(m_ss.mean())) if m_ss is not None else None},
@@ -322,7 +341,8 @@ def main() -> None:
         "cs": float(cs), "dr": float(dr), "cs_dr_n": int(nD),
         **extra,
     }
-    tag = f"{args.gen_a}__{split or 'all'}"
+    # --no-twin ciktisi ayri dosyaya yazilir, birincil sonucun uzerine YAZMAZ
+    tag = f"{args.gen_a}__{split or 'all'}" + ("__notwin" if args.no_twin else "")
     (RESULTS_DIR / f"SCALE_{tag}.json").write_text(
         json.dumps(man, indent=2), encoding="utf-8")
     np.savetxt(RESULTS_DIR / f"SCALE_{tag}_anchors.csv", A, fmt="%d",

@@ -212,50 +212,56 @@ def fig_ae(L):
 # F4 — Cesitlilik konumu olcegi
 # ============================================================================
 def fig_diversity_scale(L):
+    """Sekil 3 (eski indeks 6). Degerler tutulmus test kumesinden,
+    results/SCALE_*__test.json. Panel (a) kendi olcumlerimizi literaturden
+    renkle ayirir; literaturun toplulastirmasi dogrulanmadi."""
     fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.6),
                              gridspec_kw={"width_ratios": [1.15, 1]})
 
-    # (a) ham RMSE karsilastirmasi
+    # (a) ham RMSE: gri = literatur, mavi = bizim olcumumuz
     ax = axes[0]
-    models = ["WaveGAN", "Pulse2Pulse", "SSSD-ECG", "DSAT-ECG", "FlowECG",
-              "CDM-DL-PSI", "LEAD-DM"]
-    # LEAD-DM ve referans, duzeltilmis match_real_pairs ornekleminden
-    # (erken kesme kapali, PTB-XL'de 21 011 cift). Eski hatali degerler
-    # 0.2706 ve 0.3259'du; bkz. FAZ2_RAPORU 7.3.
-    vals = [0.2810, 0.2893, 0.2655, 0.2657, 0.2682, 0.2531, 0.2701]
-    cols = [C["grey"]] * 6 + [C["blue"]]
-    ax.barh(np.arange(7), vals, color=cols, height=0.62)
-    ax.axvline(0.3003, color=C["orange"], ls="--", lw=1.2)
-    ax.text(0.3018, 0.1, L["real_real"], color=C["orange"], fontsize=6.8,
-            rotation=90, va="bottom")
-    ax.set_yticks(np.arange(7)); ax.set_yticklabels(models, fontsize=7)
-    ax.invert_yaxis(); ax.set_xlabel("RMSE"); ax.set_xlim(0.20, 0.329)
+    lit = ["WaveGAN", "Pulse2Pulse", "SSSD-ECG", "DSAT-ECG", "FlowECG",
+           "CDM-DL-PSI"]
+    lv = [0.2810, 0.2893, 0.2655, 0.2657, 0.2682, 0.2531]
+    ax.barh(np.arange(6), lv, color=C["grey"], height=0.6)
+    ax.barh([6.4], [0.2701], color=C["blue"], height=0.6)
+    ax.axvline(0.3003, color=C["orange"], ls="--", lw=1.3)
+    ax.text(0.2986, 6.55, L["real_real"], color=C["orange"], fontsize=6.4,
+            rotation=90, va="bottom", ha="right")
+    ax.set_yticks(list(range(6)) + [6.4])
+    ax.set_yticklabels(lit + ["LEAD-DM"], fontsize=7)
+    for lab in ax.get_yticklabels()[:6]:
+        lab.set_color("#666")
+    ax.invert_yaxis()
+    ax.set_xlabel("RMSE"); ax.set_xlim(0.20, 0.345)
     ax.grid(True, axis="x")
     ax.set_title("(a) " + L["raw_rmse"], loc="left")
 
-    # (b) Denklem (15) kosullu degiskenlik olcegi. Degerler ve %95 onyukleme
-    # araliklari Tablo 1 ile aynidir; PTB-XL araligi hasta yeniden
-    # orneklemesinden gelir. pi ve 0.7071 cokme cizgisi burada yoktur:
-    # ikisi de uzaklik orani rho'ya aittir, varyans olceginde cokme 0'dir.
+    # (b) kosullu degiskenlik olcegi
+    # Capalar: 0 = sifir kosul ici varyans, 1 = ESIT havuzlanmis varyans.
+    # 1 "dogru kosullama" demek DEGILDIR; kosullamayi yok sayan bir ureteç de
+    # gercek kosul ici yayilimi tutturabilir. Olcek ust sinirsizdir.
     ax = axes[1]
-    ax.set_xlim(0.0, 1.14); ax.set_ylim(-0.65, 2.65)
+    pts = [("Chapman", 0.718, 0.678, 0.759),
+           ("CPSC2018", 0.707, 0.660, 0.753),
+           ("PTB-XL", 0.614, 0.590, 0.640)]
+    ax.set_xlim(0.0, 1.12); ax.set_ylim(-0.6, 2.9)
+    ax.axvspan(0.0, 0.04, color=C["orange"], alpha=0.12)
     ax.axvline(0.0, color=C["orange"], lw=1.2)
     ax.axvline(1.0, color=C["green"], lw=1.2)
-    ax.text(0.015, 2.72, L["no_cond_var"], ha="left", fontsize=6.9,
+    ax.text(0.015, 2.95, L["collapse"], ha="left", fontsize=6.5,
             color=C["orange"])
-    ax.text(1.0, 2.72, L["equal_var"], ha="center", fontsize=6.9,
+    ax.text(1.0, 2.95, L["full_div"], ha="right", fontsize=6.5,
             color=C["green"])
-    pts = [("PTB-XL", 0.614, 0.590, 0.640),
-           ("CPSC2018", 0.707, 0.660, 0.753),
-           ("Chapman", 0.718, 0.678, 0.759)]
     for i, (nm, v, lo, hi) in enumerate(pts):
-        y = 2 - i
-        ax.errorbar([v], [y], xerr=[[v - lo], [hi - v]], fmt="o", ms=6,
-                    color=C["blue"], ecolor=C["blue"], elinewidth=1.3,
-                    capsize=2.6, zorder=3)
-        ax.text(0.045, y + 0.26, f"{nm}  {v:.3f} [{lo:.3f}, {hi:.3f}]",
-                ha="left", va="bottom", fontsize=6.6)
-    ax.set_yticks([]); ax.set_xlabel(r"$\mathrm{Var}(S\mid c)\,/\,\mathrm{Var}(R\mid c)$")
+        ax.plot([0.0, v], [i, i], color=C["blue"], lw=1.1, alpha=0.45)
+        ax.errorbar(v, i, xerr=[[v - lo], [hi - v]], fmt="o", ms=6.5,
+                    color=C["blue"], ecolor=C["blue"], elinewidth=1.4,
+                    capsize=2.5, zorder=3)
+        ax.text(v + 0.055, i, f"{v:.3f}", va="center", fontsize=7)
+    ax.set_yticks(range(len(pts)))
+    ax.set_yticklabels([p[0] for p in pts], fontsize=7)
+    ax.set_xlabel(r"$\mathrm{Var}(S\,|\,c)\;/\;\mathrm{Var}(R\,|\,c)$")
     ax.grid(True, axis="x")
     ax.set_title("(b) " + L["div_pos"], loc="left")
     fig.tight_layout()
@@ -272,7 +278,10 @@ def fig_guidance(L):
     fid_hi = np.array([61.22, 69.90, 76.58, 84.13])
     div = np.array([64.25, 65.43, 64.80, 64.06])
     div_lo = np.array([62.60, 63.85, 63.12, 62.34])
-    div_hi = np.array([66.11, 63.85 + 1.58, 66.57, 65.78])
+    # w = 1.25 ust siniri Ek Tablo'daki dogrulanmis deger: 67.15.
+    # Onceki surumde 63.85 + 1.58 yaziliydi; bu nokta tahminini (65.43)
+    # veriyor ve ust hata cubugunu sifir uzunlukta cizdiriyordu.
+    div_hi = np.array([66.11, 67.15, 66.57, 65.78])
     base, base_lo, base_hi = 71.01, 69.17, 72.70
 
     fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.7),
@@ -450,8 +459,8 @@ LAB_EN = dict(
     lat_step="latent time step",
     rmse_uv="RMSE ($\\mu$V)", rel_err_y="RMSE / lead RMS (%)",
     abs_err="absolute error", rel_err="relative error", limb="limb leads",
-    real_real="real–real reference", raw_rmse="raw RMSE (PTB-XL)",
-    no_cond_var="no conditional variability", equal_var="equal variance",
+    real_real="condition-matched reference", raw_rmse="raw RMSE (PTB-XL)",
+    collapse="zero conditional variance", full_div="equal pooled variance",
     div_pos="conditional variability scale",
     baseline="baseline", fidelity="Fidelity", diversity="Diversity",
     selected="selected", shortcut="label shortcut",
@@ -460,9 +469,9 @@ LAB_EN = dict(
     gval="synthetic val.", rval="real val.", val_auc="validation AUC (%)",
     separab="separability of synthetic data",
     chance="chance", all_cond="all", no_age_sex="age+sex\nwithheld",
-    no_dx="diagnosis\nwithheld", wh_none="none", wh_age="age",
-    wh_sex="sex", wh_both="age+sex", wh_dx="diagnosis",
-    age_mae="age MAE (yr)",
+    no_dx="diagnosis\nwithheld", age_mae="age MAE (yr)",
+    wh_none="none", wh_age="age", wh_sex="sex", wh_both="age+sex",
+    wh_dx="diagnosis",
     sex_auc="sex AUC (%)", dx_auc="diagnosis AUC (%)",
     age_ro="age readout", sex_ro="sex readout", dx_ro="diagnosis readout",
     unchanged="unchanged",
@@ -489,8 +498,8 @@ LAB_TR = dict(
     lat_step="gizil zaman adimi",
     rel_err_y="RMSE / derivasyon RMS (%)",
     abs_err="mutlak hata", rel_err="goreli hata", limb="uzuv derivasyonlari",
-    real_real="gercek–gercek referans", raw_rmse="ham RMSE (PTB-XL)",
-    no_cond_var="sifir kosullu degiskenlik", equal_var="esit varyans",
+    real_real="kosul-eslesmis referans", raw_rmse="ham RMSE (PTB-XL)",
+    collapse="sifir kosul ici varyans", full_div="esit havuzlanmis varyans",
     div_pos="kosullu degiskenlik olcegi",
     baseline="taban", fidelity="Sadakat", diversity="Cesitlilik",
     selected="secilen", shortcut="etiket kisayolu",
@@ -499,9 +508,9 @@ LAB_TR = dict(
     gval="sentetik dogrulama", rval="gercek dogrulama",
     val_auc="dogrulama AUC (%)", separab="sentetik verinin ayristirilabilirligi",
     chance="sans", all_cond="tumu", no_age_sex="yas+cinsiyet\nesirgendi",
-    no_dx="tani\nesirgendi", wh_none="yok", wh_age="yas",
-    wh_sex="cinsiyet", wh_both="yas+cinsiyet", wh_dx="tani",
-    age_mae="yas MAE (yil)",
+    no_dx="tani\nesirgendi", age_mae="yas MAE (yil)",
+    wh_none="yok", wh_age="yas", wh_sex="cinsiyet",
+    wh_both="yas+cinsiyet", wh_dx="tani",
     sex_auc="cinsiyet AUC (%)", dx_auc="tani AUC (%)",
     age_ro="yas okunumu", sex_ro="cinsiyet okunumu", dx_ro="tani okunumu",
     unchanged="degismedi",
