@@ -31,7 +31,6 @@ controls in the paper possible.
 ## Repository layout
 
 ```
-run_all.sh            the whole pipeline in order, one stage at a time
 src/
   lead_dm/            model, data, diffusion and reporting modules
   prepare_data.py     three raw databases  ->  uniform HDF5
@@ -117,7 +116,7 @@ python scripts/ecg_dataset_audit.py --raw data/raw
 ## Reproducing the paper
 
 The pipeline runs in four stages. Stage 1 must finish before stage 2, because
-the diffusion model trains inside the frozen latent space. `run_all.sh` lists every command in the order it was run; `bash run_all.sh list` prints the stages.
+the diffusion model trains inside the frozen latent space.
 
 ### 1. Autoencoder
 
@@ -179,7 +178,7 @@ vector PDFs are in the published article.
 
 Model checkpoints are archived on Zenodo rather than in this repository, because
 they are too large for comfortable version control:
-[https://doi.org/10.5281/zenodo.22981930](https://doi.org/10.5281/zenodo.22981930).
+[DOI to be added].
 
 Download them into `runs/` to skip stages 1 and 2 and go straight to generation.
 
@@ -204,22 +203,30 @@ bootstrap quantifies test-set uncertainty but not run-to-run variability.
 
 | Table or figure | Script |
 |---|---|
-| Table 1, Table S5, Table S18 | `src/evaluate.py` |
-| Table 2 | `src/generate.py` with `--scenario no_age` and `--scenario no_sex`, then `src/physio_check.py` |
+| Table 1, Table S5 | `src/evaluate.py` |
+| Table 2, upper block | `src/generate.py` with `--scenario no_age`, `no_sex`, `only_dl`, `only_psi`, then `src/physio_check.py` and `src/evaluate.py` |
+| Table 2, lower block | `src/negctrl_paired.py` |
 | Table 3 | `src/aug_paired.py` |
 | Table S2 | `src/metrics.py`, `src/scale_analysis.py`, `src/synth_variability.py` |
 | Table S7 | `src/run_ablations.py`, `src/compare_ablations.py` |
 | Table S10 | `src/privacy_check.py` |
-| Table S11 | `src/perclass_paired.py` |
-| Table S12 | `src/diagnose_signal.py` |
-| Table S16 | `src/simulate_scale.py` |
-| Table S17 | `src/agg_check.py` |
-| Table S18 | `src/check_duplicates.py`, `src/dedup_impact.py`, `src/dup_label_check.py` |
+| Table S11 | `src/check_duplicates.py`, `src/dedup_impact.py`, `src/dup_label_check.py` |
+| Table S12 | `src/perclass_paired.py` |
+| Table S13 | `src/diagnose_signal.py` |
+| Table S17 | `src/simulate_scale.py` |
+| Table S18 | `src/agg_check.py` |
 | Figures | `figures/make_paper_figures.py`, `figures/make_figure10.py`, `figures/make_qualitative_figure.py` |
 
 `scale_analysis.py` supersedes the variance-ratio output of `agg_check.py`.
 `agg_check.py` is retained because it produces the aggregation-level
-comparison reported in Table S17.
+comparison reported in Table S18.
+
+The supplementary numbering above is that of the revised manuscript. An
+earlier version of this table used the numbering of the first submission.
+
+`src/simulate_scale.py` reproduces Supplementary Table S17: nine simulated
+generators, distances computed as pooled squared error, default `--seed 0`.
+Run it with `--xlsx` to write `results/SCALE_SIMULATION.xlsx`.
 
 ---
 ## Citation

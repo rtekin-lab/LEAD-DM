@@ -53,9 +53,12 @@ prepare)
   # ./prepared. PTB-XL follows the official patient-level folds. CPSC2018 and
   # Chapman do not publish patient identifiers, so they use a record-level
   # 8:1:1 split, which is why the duplicate audit in Stage 5 exists.
-  $PY src/prepare_data.py --only ptbxl    --verify
-  $PY src/prepare_data.py --only cpsc2018 --verify
-  $PY src/prepare_data.py --only chapman  --verify
+  # prepare_data.py --verify YALNIZCA dogrulama yapar ve hazirlamadan doner.
+  # Hazirlama zaten bitiminde kendi dogrulamasini calistirir, bu yuzden
+  # bayraksiz cagriliyor.
+  $PY src/prepare_data.py --only ptbxl
+  $PY src/prepare_data.py --only cpsc2018
+  $PY src/prepare_data.py --only chapman
 
   say "Lossless 12 to 8 lead reduction check (Methods)"
   $PY src/check_lead_reduction.py --dataset ptbxl
@@ -73,7 +76,8 @@ train)
 
   say "Stage 2c  Diffusion models, 300 000 iterations"
   for DS in ptbxl cpsc2018 chapman; do
-    $PY src/train_diffusion.py --dataset "$DS" --name M2_final --iters 300000 --amp
+    $PY src/train_diffusion.py --dataset "$DS" --name M2_final --iters 300000 \
+        --ablation A5_mcfarn --amp
   done
 
   say "Stage 2d  Seed replication at a reduced setting (100 000 iterations)"
@@ -81,7 +85,7 @@ train)
   # full pipeline. The text states this limitation alongside the numbers.
   for S in 1 2 3; do
     $PY src/train_diffusion.py --dataset ptbxl --name "M2_seed${S}" \
-        --iters 100000 --seed "$S" --amp
+        --iters 100000 --seed "$S" --ablation A5_mcfarn --amp
   done
 
   say "Stage 2e  Ablation variants"
@@ -91,23 +95,40 @@ train)
 # ---------------------------------------------------------------------------
 generate)
   say "Stage 3a  Main generation runs, two seeds per dataset"
-  $PY src/generate.py --dataset ptbxl    --dm-name M2_final --guidance-all 1.25
-  $PY src/generate.py --dataset ptbxl    --dm-name M2_final --guidance-all 1.25 --seed 777
+  # Makale boyunca kullanilan ornekleyici DDIM-250'dir; --ddim verilmezse
+  # generate.py tam DDPM'e duser (varsayilan None). --limit 6000 cikti adindaki
+  # n6000 etiketini de belirler.
+  $PY src/generate.py --dataset ptbxl --dm-name M2_final --guidance-all 1.25 \
+      --ddim 250 --limit 6000
+  $PY src/generate.py --dataset ptbxl --dm-name M2_final --guidance-all 1.25 \
+      --ddim 250 --limit 6000 --seed 777
   for DS in cpsc2018 chapman; do
-    $PY src/generate.py --dataset "$DS" --dm-name M2_final --guidance-all 1.0
-    $PY src/generate.py --dataset "$DS" --dm-name M2_final --guidance-all 1.0 --seed 777
+    $PY src/generate.py --dataset "$DS" --dm-name M2_final --guidance-all 1.0 \
+        --ddim 250 --limit 6000
+    $PY src/generate.py --dataset "$DS" --dm-name M2_final --guidance-all 1.0 \
+        --ddim 250 --limit 6000 --seed 777
   done
+
+  say "Stage 3a2  Reference run for the negative-control table"
+  $PY src/generate.py --dataset ptbxl --dm-name M2_final --guidance-all 1.0 \
+      --ddim 250 --limit 6000
 
   say "Stage 3b  Negative controls (Table 2)"
   # Each scenario withholds one group of conditions at generation time. The
   # readout networks are unchanged, so a collapse can only come from the
   # generated signal.
+  # Maskeli kollar --guidance-all VERILMEDEN uretilmistir; cikti adlarinda
+  # gall etiketi bu yuzden yoktur. CFG agirligi 1.0, diffusion.py icinde
+  # kosullu denoiser ciktisina cebirsel olarak esittir, dolayisiyla referans
+  # kosu (gall1.0) ile maskeli kollar ayni ornekleme altinda karsilastirilir.
   for SC in no_age no_sex only_dl only_psi; do
-    $PY src/generate.py --dataset ptbxl --dm-name M2_final --scenario "$SC" --guidance-all 1.25
+    $PY src/generate.py --dataset ptbxl --dm-name M2_final --scenario "$SC" \
+        --ddim 250 --limit 6000
   done
 
   say "Stage 3c  Condition robustness (Table S5)"
-  $PY src/generate.py --dataset ptbxl --dm-name M2_final --scenario perturbed --guidance-all 1.25
+  $PY src/generate.py --dataset ptbxl --dm-name M2_final --scenario perturbed \
+      --guidance-all 1.25 --ddim 250 --limit 6000
   ;;
 
 # ---------------------------------------------------------------------------
@@ -124,7 +145,16 @@ evaluate)
   done
 
   say "Stage 4c  Physiological attribute readouts (Table 2, Table S6)"
-  $PY src/physio_check.py --dataset ptbxl --gen "$PTB_A"
+  # Okuyucu ag bes senaryoda da aynidir; bir kez egitilip kaydedilir ve
+  # digerleri yukler. Kayit duzeyinde tahminler results/predictions/ altina
+  # yazilir, Tablo 2'nin aralıklari bunlardan hesaplanir.
+  RO="results/physio_readout_ptbxl_seed42.pt"
+  $PY src/physio_check.py --dataset ptbxl --gen "$PTB_A" --readout-ckpt "$RO"
+  for SC in no_age no_sex only_dl only_psi; do
+    $PY src/physio_check.py --dataset ptbxl \
+        --gen "ptbxl__M2_final__${SC}__n6000" --readout-ckpt "$RO"
+  done
+  $PY src/negctrl_paired.py --pred results/predictions --out results
   ;;
 
 # ---------------------------------------------------------------------------
@@ -150,7 +180,7 @@ analysis)
   $PY src/agg_check.py --dataset ptbxl --gen-a "$PTB_A" --gen-b "$PTB_B" --xlsx
 
   say "Table S7  Ablation, paired bootstrap"
-  $PY src/compare_ablations.py --auto
+  $PY src/compare_ablations.py --auto ptbxl
 
   say "Table 3 and Table S12  Augmentation, paired bootstrap and per class"
   $PY src/aug_paired.py      --dataset ptbxl --gen "$PTB_A"

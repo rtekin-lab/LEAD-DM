@@ -1,12 +1,21 @@
-# Temel bagimliliklar. Surumler, makaledeki sonuclarin uretildigi ortamdir;
-# daha yeni surumlerde de calisir ancak birebir sayisal tekrar garanti degildir.
-torch>=2.0
-numpy>=1.24
-pandas>=2.0
-scipy>=1.10
-h5py>=3.8
-matplotlib>=3.7
-tqdm>=4.65
-openpyxl>=3.1
-Pillow>=10.0
-wfdb>=4.1          # PTB-XL ve Chapman ham kayitlarini okumak icin
+# Makaledeki sayilarin uretildigi ortamin surumleri. Bunlar sabitlenmistir;
+# daha yeni surumlerde kod calisir ancak birebir sayisal tekrar garanti degildir.
+#
+# torch CUDA 12.4 derlemesidir ve PyPI'nin varsayilan dizininde yoktur:
+#   pip install torch==2.6.0+cu124 torchvision==0.21.0+cu124 \
+#       --index-url https://download.pytorch.org/whl/cu124
+#   pip install -r requirements.txt
+# CPU uzerinde calistirmak icin yukaridaki satiri atlayin ve duz
+# "pip install torch==2.6.0" kullanin; egitim cok yavaslar, degerlendirme calisir.
+
+torch==2.6.0
+numpy==1.26.4
+pandas==2.2.3
+scipy==1.14.1
+scikit-learn==1.5.2    # roc_auc_score, f1_score, en yakin komsu
+h5py==3.12.1
+matplotlib==3.10.0
+tqdm==4.67.1
+openpyxl==3.1.5
+Pillow==11.0.0
+wfdb==4.1.2            # PTB-XL ve Chapman ham kayitlarini okumak icin

@@ -104,7 +104,7 @@ class PhysioNet(nn.Module):
 
 
 @torch.no_grad()
-def evaluate_model(model, loader, device):
+def evaluate_model(model, loader, device, save_to=None):
     model.eval()
     A, Ah, S, Sh = [], [], [], []
     for x, a, s in loader:
@@ -115,6 +115,10 @@ def evaluate_model(model, loader, device):
     A = np.concatenate(A) * AGE_MAX
     Ah = np.clip(np.concatenate(Ah), 0, 1) * AGE_MAX
     S = np.concatenate(S); Sh = np.concatenate(Sh)
+    if save_to is not None:
+        save_to.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(save_to, age_true=A, age_pred=Ah, sex_true=S, sex_prob=Sh)
+        print(f"  [kayit] {save_to}  ({len(A)} kayit)")
     from sklearn.metrics import roc_auc_score
     auc = (roc_auc_score(S, Sh) if 0 < S.sum() < len(S) else float("nan"))
     return {"age_MAE": float(np.abs(A - Ah).mean()),
@@ -176,6 +180,11 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--readout-ckpt", default="",
+                    help="Okuyucu agin kaydedilecegi/yuklenecegi "
+                         "yol. Ilk calistirma egitip kaydeder, "
+                         "sonrakiler yukler. Bos birakilirsa her "
+                         "calistirmada yeniden egitilir.")
     ap.add_argument("--device",
                     default="cuda" if torch.cuda.is_available() else "cpu")
     args = ap.parse_args()
@@ -196,15 +205,34 @@ def main():
     print(f"  uretilen test         : {len(g_te)}")
 
     t0 = time.time()
-    print("\n  GERCEK veriyle egitiliyor (yas + cinsiyet)...")
-    model = train_physio(rh5, rmeta, r_tr, r_va, args, device)
-
+    # Okuyucu ag YALNIZCA gercek veriyle egitilir ve bes saklama
+    # senaryosunun hepsinde aynidir (tohum 42 ile deterministik;
+    # bes kosunun PHYSIO raporlarinda gercek-veri satiri birebir
+    # ayni cikar). Bu yuzden bir kez egitip kaydetmek, her kosuda
+    # yeniden egitmeye gore hem ~25 dakika kazandirir hem de
+    # tablonun izlenebilir bir kosu kaydini birakir.
+    ck = Path(args.readout_ckpt) if args.readout_ckpt else None
+    if ck is not None and ck.exists():
+        print(f"\n  Okuyucu ag yukleniyor: {ck}")
+        model = PhysioNet(backbone=args.backbone).to(device)
+        model.load_state_dict(torch.load(ck, map_location=device))
+    else:
+        print("\n  GERCEK veriyle egitiliyor (yas + cinsiyet)...")
+        model = train_physio(rh5, rmeta, r_tr, r_va, args, device)
+        if ck is not None:
+            ck.parent.mkdir(parents=True, exist_ok=True)
+            torch.save(model.state_dict(), ck)
+            print(f"  Okuyucu ag kaydedildi: {ck}")
+    
+    pdir = RESULTS_DIR / "predictions"
     real_m = evaluate_model(
         model, DataLoader(PhysioECG(rh5, rmeta, r_te), batch_size=args.batch,
-                          num_workers=2), device)
+                          num_workers=2), device,
+        save_to=pdir / f"physio__{args.gen}__real.npz")
     gen_m = evaluate_model(
         model, DataLoader(PhysioECG(gh5, gmeta, g_te), batch_size=args.batch,
-                          num_workers=2), device)
+                          num_workers=2), device,
+        save_to=pdir / f"physio__{args.gen}__gen.npz")
 
     print("\n" + "=" * 78)
     print(f"{'':<12}{'yas MAE':>10}{'yas RMSE':>11}{'cinsiyet Acc':>14}"

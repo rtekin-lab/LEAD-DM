@@ -1,38 +1,41 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-LEAD-DM  |  Cesitlilik olceginin benzetimli dogrulamasi
-========================================================
+LEAD-DM | Cesitlilik olceginin benzetimli dogrulamasi  (Ek Tablo S17)
+=====================================================================
+Kosullu degiskenlik olcegini, gercek degerleri TANIM GEREGI bilinen
+ureticler uzerinde sinar. Her senaryo icin iki nicelik bilinir:
 
-Amac
-----
-Kosul-eslesmis RMSE oranindan tureyen cesitlilik olcegi
+    Var(S)/Var(R)   kosul ici degiskenligin gercege orani
+    offset^2        kosullu ortalamalar arasindaki kare sapma
 
-    rho = RMSE(uretilen, gercek) / RMSE(gercek, gercek)
-    pi  = (rho - 1/sqrt(2)) / (1 - 1/sqrt(2))
+ve olcegin bu ikisini geri kazanip kazanmadigi olculur.
 
-bilinen ureteclerde ne rapor ediyor? Burada (yanlilik, degiskenlik) ikilisi
-onceden bilinen ureticler kurulur ve olcegin ciktisi gercek degerlerle
-karsilastirilir.
+Toplulastirma
+-------------
+Uzakliklar HAVUZLANMIS kareli hatanin karekoku olarak alinir:
 
-Bulgu
------
-1. pi, [0,1] araliginda DEGIL. Kaydirilmis veya gurultulu ureticler %100'u
-   asar.
-2. pi, yanlilik ile degiskenligi AYIRT EDEMEZ. Sifir degiskenlikli ama bir
-   standart sapma kaydirilmis bir uretec, mukemmel uretecle ayni puani alir.
-3. 2*rho^2 - 1 niceligi, ortalama-kare sapma oranini verir. Uretec YANSIZ
-   ise bu dogrudan varyans oranidir; yanlilik varsa onu da icerir.
-4. Sentetik-sentetik RMSE dejenerasyonu kirar:
-       degiskenlik = (RMSE(uretilen, uretilen') / RMSE(gercek, gercek))^2
-       yanlilik^2  = (2*rho^2 - 1) - degiskenlik
-   Her iki nicelik de bilinen degerleri uc ondalik basamaga kadar geri verir.
+    d(a, b) = sqrt( mean over all samples and channels of (a - b)^2 )
 
-Kullanim
---------
-    python simulate_scale.py                 # ekrana tablo
-    python simulate_scale.py --xlsx          # results/SCALE_SIMULATION.xlsx
+Bu, scale_analysis.py'nin (Ek Tablo S2) kullandigi tanimla aynidir.
+Betigin onceki surumu kayit basina RMSE alip kayitlar uzerinde
+ortaliyordu; iki taban farkli sayilar verdigi icin burada S2 ile ayni
+olana gecilmistir.
+
+Yapilandirilmis sinyal
+----------------------
+Gercek kayitlardaki kosul ici degiskenlik beyaz gurultu degildir; zaman
+icinde iliskilidir. Bu yuzden hem gercek hem uretilmis sapmalar
+duzlestirilmis (iliskili) gurultudan uretilir. Tabloda hancer (dagger)
+ile isaretli iki satir bu yapiyi dogrudan sinar: biri dogru VARYANSI
+yapisiz beyaz gurultuyle uretir, digeri dogru yapiya fazladan beyaz
+gurultu ekler. Olcek varyansi dogru okur ama yapiyi goremez; satirlarin
+amaci bu siniri gostermektir.
+
+Kullanim:
+    python simulate_scale.py --xlsx
 """
+
 from __future__ import annotations
 
 import argparse
@@ -42,64 +45,90 @@ import numpy as np
 
 INV_SQRT2 = 1.0 / np.sqrt(2.0)
 
-# (ad, yanlilik delta (s birimi), degiskenlik sg (s birimi))
+# (ad, yanlilik delta (s birimi), degiskenlik sg (s birimi), tur)
+#   tur "structured" : sapma, gercek kayitlardaki gibi iliskili gurultudur
+#   tur "white"      : sapma yapisiz beyaz gurultudur, varyansi eslenir
+#   tur "plus_white" : dogru yapili sapma + fazladan beyaz gurultu
 CASES = [
-    ("perfect generator",            0.0, 1.0),
-    ("collapsed to conditional mean", 0.0, 0.0),
-    ("collapsed, offset 1 SD",       1.0, 0.0),
-    ("collapsed, offset 2 SD",       2.0, 0.0),
-    ("amplitude scaled to 70 %",     0.0, 0.7),
-    ("amplitude scaled to 50 %",     0.0, 0.5),
-    ("over-dispersed, 1.5x",         0.0, 1.5),
-    ("biased and under-dispersed",   0.5, 0.7),
+    ("collapsed onto the conditional mean",             0.0, 0.0, "structured"),
+    ("half the conditional variability",                0.0, 0.5, "structured"),
+    ("full conditional variability",                    0.0, 1.0, "structured"),
+    ("over-dispersed, 1.5x",                            0.0, 1.5, "structured"),
+    ("ignores the conditioning, fixed output",          1.0, 0.0, "structured"),
+    ("ignores the conditioning, but varies",            1.0, 1.0, "structured"),
+    ("offset 0.5 SD, half variability",                 0.5, 0.5, "structured"),
+    ("variability from white noise, matched variance",  0.0, 1.0, "white"),
+    ("correct variability plus 0.5 SD added noise",     0.0, 1.0, "plus_white"),
 ]
+EXTRA_WHITE = 0.5          # "plus_white" satirinda eklenen gurultunun SD'si
+SMOOTH_WIN = 9             # iliskili sapmayi ureten duzlestirme penceresi
 
 
-def rmse_pairs(a: np.ndarray, b: np.ndarray) -> float:
-    """Kayit basina RMSE, sonra kayitlar uzerinde ortalama.
+def rmse_pooled(a: np.ndarray, b: np.ndarray) -> float:
+    """Havuzlanmis kareli hatanin karekoku.
 
-    metrics.py'daki rmse_pairs ile ayni tanim.
+    scale_analysis.py'nin rmse_pooled tanimiyla aynidir.
     """
-    return float(np.sqrt(((a - b) ** 2).mean(axis=1)).mean())
+    return float(np.sqrt(((a - b) ** 2).mean()))
 
 
 def pi_of(rho: float) -> float:
+    """Geri cekilen yuzde okumasi; tabloda yalnizca yaniltici oldugunu
+    gostermek icin tutulur."""
     return (rho - INV_SQRT2) / (1.0 - INV_SQRT2)
+
+
+def structured(rng, n: int, d: int, win: int = SMOOTH_WIN) -> np.ndarray:
+    """Birim varyansli, zaman icinde iliskili sapma."""
+    w = rng.normal(0.0, 1.0, (n, d + win - 1))
+    k = np.ones(win) / win
+    e = np.apply_along_axis(lambda r: np.convolve(r, k, mode="valid"), 1, w)
+    return e / e.std()
 
 
 def simulate(n: int = 4000, d: int = 1000, sigma: float = 1.0,
              seed: int = 0) -> list[dict]:
     rng = np.random.default_rng(seed)
-    mu = rng.normal(0.0, 3.0, size=(n, d))        # kosul ortalamalari
+    mu = rng.normal(0.0, 3.0, size=(n, d))         # kosul ortalamalari
 
-    real1 = mu + rng.normal(0.0, sigma, (n, d))
-    real2 = mu + rng.normal(0.0, sigma, (n, d))
-    rr = rmse_pairs(real1, real2)                 # gercek-gercek referans
+    real1 = mu + sigma * structured(rng, n, d)
+    real2 = mu + sigma * structured(rng, n, d)
+    rr = rmse_pooled(real1, real2)                 # gercek-gercek referans
 
     out = []
-    for name, delta, sg in CASES:
-        gen1 = mu + delta * sigma + rng.normal(0.0, sg * sigma, (n, d))
-        gen2 = mu + delta * sigma + rng.normal(0.0, sg * sigma, (n, d))
+    for name, delta, sg, kind in CASES:
+        def draw():
+            if kind == "white":
+                e = rng.normal(0.0, 1.0, (n, d))
+            elif kind == "plus_white":
+                e = (structured(rng, n, d)
+                     + EXTRA_WHITE * rng.normal(0.0, 1.0, (n, d)))
+            else:
+                e = structured(rng, n, d)
+            return mu + delta * sigma + sg * sigma * e
 
-        rho = rmse_pairs(gen1, real1) / rr
-        gg = rmse_pairs(gen1, gen2) / rr
+        gen1, gen2 = draw(), draw()
+        rho = rmse_pooled(gen1, real1) / rr
+        gg = rmse_pooled(gen1, gen2) / rr
 
-        var_hat = gg ** 2                         # sg^2 / s^2
-        msd_hat = 2.0 * rho ** 2 - 1.0            # (delta^2 + sg^2) / s^2
+        var_hat = gg ** 2                          # Var(S) / Var(R)
+        msd_hat = 2.0 * rho ** 2 - 1.0             # (delta^2 + Var(S)) / Var(R)
         bias2_hat = msd_hat - var_hat
+
+        true_var = sg ** 2
+        if kind == "plus_white":
+            true_var = sg ** 2 + EXTRA_WHITE ** 2
 
         out.append({
             "generator": name,
-            "true bias (SD)": delta,
-            "true variability (SD)": sg,
+            "structured": kind != "structured",
+            "true Var(S)/Var(R)": true_var,
+            "true offset^2": delta ** 2,
             "rho": rho,
             "pi (%)": pi_of(rho) * 100.0,
-            "2rho^2-1": msd_hat,
             "synth-synth ratio": gg,
             "variability estimate": var_hat,
-            "true variability": sg ** 2,
-            "bias^2 estimate": bias2_hat,
-            "true bias^2": delta ** 2,
+            "offset^2 estimate": bias2_hat,
         })
     return out
 
@@ -115,27 +144,20 @@ def main() -> None:
 
     rows = simulate(args.n, args.d, seed=args.seed)
 
-    w = 32
-    print("=" * 110)
-    print("LEAD-DM | Cesitlilik olceginin benzetimli dogrulamasi")
-    print("=" * 110)
-    print(f"{'generator':{w}} {'pi (%)':>8} {'2rho^2-1':>9} "
-          f"{'synth-synth':>12} {'var. est.':>10} {'true var.':>10} "
-          f"{'bias^2 est.':>12} {'true bias^2':>12}")
-    print("-" * 110)
+    w = 48
+    print("=" * 112)
+    print("LEAD-DM | Cesitlilik olceginin benzetimli dogrulamasi (Tablo S17)")
+    print(f"n={args.n}  d={args.d}  seed={args.seed}  "
+          f"toplulastirma=havuzlanmis kareli hata")
+    print("=" * 112)
+    print(f"{'generator':{w}} {'trueVar':>8} {'trueOff2':>9} {'rho':>7} "
+          f"{'pi (%)':>8} {'var est':>8} {'off2 est':>9}")
+    print("-" * 112)
     for r in rows:
-        print(f"{r['generator']:{w}} {r['pi (%)']:8.1f} {r['2rho^2-1']:9.3f} "
-              f"{r['synth-synth ratio']:12.4f} {r['variability estimate']:10.3f} "
-              f"{r['true variability']:10.2f} {r['bias^2 estimate']:12.3f} "
-              f"{r['true bias^2']:12.2f}")
-    print()
-    print("Okuma notlari")
-    print("  - 'collapsed, offset 1 SD' satiri: pi ~ %100, yani sifir")
-    print("    degiskenlikli bir uretec mukemmel uretecle ayni puani alir.")
-    print("  - 'offset 2 SD' ve 'over-dispersed' satirlari %100'u asar;")
-    print("    pi [0,1] araliginda degildir.")
-    print("  - 'variability estimate' sutunu her satirda gercek degeri verir,")
-    print("    yanlilik olsa bile. Sentetik-sentetik olcum dejenerasyonu kirar.")
+        mark = " †" if r["structured"] else ""
+        print(f"{r['generator'] + mark:{w}} {r['true Var(S)/Var(R)']:8.2f} "
+              f"{r['true offset^2']:9.2f} {r['rho']:7.3f} {r['pi (%)']:8.0f} "
+              f"{r['variability estimate']:8.3f} {r['offset^2 estimate']:9.2f}")
 
     if args.xlsx:
         import pandas as pd

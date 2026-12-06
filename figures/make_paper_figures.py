@@ -17,6 +17,7 @@ Kullanim:
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +27,8 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch, Rectangle
 
 OUT = Path("paper/figures")
+# Sekil 3a'nin iki sayisi buradan okunur; bkz. read_scale_test().
+RESULTS = Path("results")
 DPI = 400
 # Okabe-Ito: renk korlugune duyarli
 C = {"blue": "#0072B2", "orange": "#D55E00", "green": "#009E73",
@@ -211,6 +214,30 @@ def fig_ae(L):
 # ============================================================================
 # F4 — Cesitlilik konumu olcegi
 # ============================================================================
+def read_scale_test(name: str = "SCALE_ptbxl__M2_final__gall1.25__test.json"):
+    """Sekil 3a icin havuzlanmis test RMSE'leri.
+
+    Bu iki sayi daha once dosyada elle yaziliydi (0.2701 ve 0.3003) ve tum
+    kohort uzerindeki CIFT-BASINA RMSE ortalamasindan geliyordu; altyazi ise
+    tutulmus test bolmesindeki HAVUZLANMIS karesel hata oldugunu soyluyordu.
+    Iki taban farkli: Ek Tablo S18 ayni kohort icin cift-basina 0.2701 ve
+    havuzlanmis 0.2851 veriyor. Tablo S2 ise ortak test capalarinda
+    havuzlanmis 0.2876 / 0.3199 kullaniyor ve makalenin olcegi bu tabandan
+    turuyor. Panel artik dogrudan S2'nin kaynak dosyasini okur.
+
+    Dosya yoksa eski sayiya sessizce DUSULMEZ; betik durur. Sessiz geri
+    dusus, duzeltilen hatanin aynisini geri getirirdi.
+    """
+    p = RESULTS / name
+    if not p.exists():
+        raise SystemExit(
+            f"[make_paper_figures] Sekil 3a icin gerekli dosya yok: {p}\n"
+            f"  Dosyayi o dizine kopyalayin (RESULTS sabiti).")
+    sc = json.loads(p.read_text(encoding="utf-8"))
+    rp = sc["rmse_pooled"]
+    return float(rp["sr"]), float(rp["rr"]), int(sc["anchors"])
+
+
 def fig_diversity_scale(L):
     """Sekil 3 (eski indeks 6). Degerler tutulmus test kumesinden,
     results/SCALE_*__test.json. Panel (a) kendi olcumlerimizi literaturden
@@ -223,11 +250,12 @@ def fig_diversity_scale(L):
     lit = ["WaveGAN", "Pulse2Pulse", "SSSD-ECG", "DSAT-ECG", "FlowECG",
            "CDM-DL-PSI"]
     lv = [0.2810, 0.2893, 0.2655, 0.2657, 0.2682, 0.2531]
+    sr_pooled, rr_pooled, _ = read_scale_test()
     ax.barh(np.arange(6), lv, color=C["grey"], height=0.6)
-    ax.barh([6.4], [0.2701], color=C["blue"], height=0.6)
-    ax.axvline(0.3003, color=C["orange"], ls="--", lw=1.3)
-    ax.text(0.2986, 6.55, L["real_real"], color=C["orange"], fontsize=6.4,
-            rotation=90, va="bottom", ha="right")
+    ax.barh([6.4], [sr_pooled], color=C["blue"], height=0.6)
+    ax.axvline(rr_pooled, color=C["orange"], ls="--", lw=1.3)
+    ax.text(rr_pooled - 0.0017, 6.55, L["real_real"], color=C["orange"],
+            fontsize=6.4, rotation=90, va="bottom", ha="right")
     ax.set_yticks(list(range(6)) + [6.4])
     ax.set_yticklabels(lit + ["LEAD-DM"], fontsize=7)
     for lab in ax.get_yticklabels()[:6]:
@@ -326,9 +354,12 @@ def fig_guidance(L):
 # ============================================================================
 def fig_negative_controls(L):
     """
-    Negatif kontroller. BUTUN degerler ayni 605 kayitlik altornekleme ait
-    (PHYSIO_ptbxl__M2_final__*__n6000 ve ilgili EVAL dosyalari), boylece
-    cubuklar Tablo 2 ile birebir ayni sayilari gosterir.
+    Negatif kontroller. BUTUN cizilen degerler ayni 605 kayitlik uretim
+    altornekleme ait (PHYSIO_ptbxl__M2_final__*__n6000 ve ilgili EVAL
+    dosyalarinin Fid_* sutunlari), boylece cubuklar Tablo 2'nin okuma
+    sutunlariyla birebir ayni sayilari gosterir. Tablo 2'nin tani
+    CESITLILIK sutunu burada cizilmez: o sutun sentetikle egitip gercekte
+    olcer (TSTR) ve 2122 gercek test kaydina dayanir.
 
     1 Aralik 2026 duzeltmesi: onceki surum (a) ve (b) panellerinde referans
     olarak tam test bolmesindeki 9.04 ve 92.58 degerlerini ciziyordu; tablo
@@ -362,14 +393,18 @@ def fig_negative_controls(L):
     ax.set_ylabel(L["sex_auc"]); ax.set_ylim(0, 105); ax.grid(True, axis="y")
     ax.set_title("(b) " + L["sex_ro"], loc="left")
 
-    # (c) tani okumasi — yalniz bu uc kol icin tani olcumu yapildi
+    # (c) tani okumasi — bes kolun tamami.
+    # 6 Aralik 2026: yas-only ve sex-only kollarinin tani olcumleri arsivde
+    # bulundu (EVAL_*__no_age / __no_sex, T4_teshis) ve tahmin dizilerinden
+    # bagimsiz olarak dogrulandi, panel uc cubuktan bese cikarildi.
     ax = axes[2]
-    ax.bar(range(3), [88.28, 88.02, 52.22], color=[G, S, O], width=0.6)
+    ax.bar(range(5), [88.28, 87.39, 88.77, 88.02, 52.22],
+           color=[G, S, S, S, O], width=0.62)
     ax.axhline(50, color="#B00000", ls="--", lw=1.1)
-    ax.text(2.46, 50, L["chance"], fontsize=6.5, color="#B00000",
+    ax.text(4.46, 50, L["chance"], fontsize=6.5, color="#B00000",
             va="bottom", ha="right")
-    ax.set_xticks(range(3))
-    ax.set_xticklabels([L["wh_none"], L["wh_both"], L["wh_dx"]], fontsize=6.2)
+    ax.set_xticks(range(5))
+    ax.set_xticklabels(lab5, fontsize=6.0, rotation=18, ha="right")
     ax.set_ylabel(L["dx_auc"]); ax.set_ylim(0, 105); ax.grid(True, axis="y")
     ax.set_title("(c) " + L["dx_ro"], loc="left")
 

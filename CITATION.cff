@@ -7,18 +7,23 @@ authors:
     given-names: Ramazan
     affiliation: "Batman University, Department of Computer Engineering"
     email: ramazan.tekin@batman.edu.tr
-    # orcid: "https://orcid.org/0000-0000-0000-0000"   # eklenecek
-repository-code: "https://github.com/<user>/lead-dm"
+    orcid: "https://orcid.org/0000-0003-4325-6922"
+repository-code: "https://github.com/rtekin-lab/LEAD-DM"
 license: MIT
 version: "1.0.0"
-date-released: "2026-01-01"
+date-released: "2026-12-08"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.22981930"
+    description: "Zenodo arsivi: kod, agirliklar ve raporlanan sonuclar"
 preferred-citation:
   type: article
-  title: "Lead-Structured Latent Diffusion for Conditional 12-Lead ECG Synthesis:
-          Prioritizing Diversity and a Condition-Matched Evaluation Protocol"
+  title: "Lead-structured latent diffusion for conditional 12-lead ECG synthesis
+          with a condition-matched evaluation scale"
   authors:
     - family-names: Tekin
       given-names: Ramazan
+      orcid: "https://orcid.org/0000-0003-4325-6922"
   year: 2026
-  journal: "TBD"
-  doi: "TBD"
+  journal: "Scientific Reports"
+  notes: "Degerlendirme asamasinda. Kabul edilirse DOI buraya eklenecektir."
