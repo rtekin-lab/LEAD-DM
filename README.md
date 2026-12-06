@@ -163,14 +163,23 @@ reports the difference, its 95 % interval and a two-sided p-value.
 ### Figures
 
 ```bash
-python figures/make_paper_figures.py                    # figures 4, 6-10
-python figures/make_figure10.py --dataset ptbxl --gen <generation-name>  # figure 5
+python figures/make_paper_figures.py
+python figures/make_figure10.py --dataset ptbxl --gen <generation-name>
+python figures/make_qualitative_figure.py --dataset ptbxl --gen <generation-name>
 ```
 
 These read from `results/` and `generated/` and redraw every data-driven figure
-in the paper. Figures 1 to 3 are schematic diagrams of the method rather than
-plots of data, so their drawing code is not part of this repository. The
+in the paper. Main figures 1 and 2 are schematic diagrams of the method rather
+than plots of data, so their drawing code is not part of this repository. The
 vector PDFs are in the published article.
+
+Panel (a) of main figure 3 reads
+`results/SCALE_ptbxl__M2_final__gall1.25__test.json` and takes its two
+distances from the `rmse_pooled` field of that file, so that the figure and
+Supplementary Table S2 rest on the same aggregation. If the file is absent the
+script stops with an error instead of falling back to a stored number. Produce
+it by running `src/scale_analysis.py`, or take it from the results archive on
+Zenodo.
 
 ---
 
