@@ -1,0 +1,20 @@
+# Satir sonlarini depoda LF olarak sabitle.
+#
+# Neden: Windows uzerinde calisilirken git, metin dosyalarini checkout
+# sirasinda CRLF'e cevirebiliyor. Depodan uretilen ZIP de o haliyle
+# arsivlenince, kabuk betigi baska bir makinede "case ... in\r" sozdizimi
+# hatasi veriyordu. Ayrica icerigi degismemis onlarca dosya yalnizca satir
+# sonu farkiyla "degismis" gorunup gereksiz commit gurultusu yaratiyordu.
+
+* text=auto eol=lf
+
+# Kabuk betikleri her durumda LF olmali, yoksa calistirilamazlar.
+*.sh text eol=lf
+
+# Ikili dosyalar donusturulmesin.
+*.png binary
+*.pdf binary
+*.h5  binary
+*.npz binary
+*.pt  binary
+*.xlsx binary

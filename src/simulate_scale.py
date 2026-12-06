@@ -45,6 +45,13 @@ import numpy as np
 
 INV_SQRT2 = 1.0 / np.sqrt(2.0)
 
+# Senaryo adlari uygulanan deneyi tarif eder. Her uretec, kosula ozgu
+# ortalamayi (mu) KULLANIR; delta bu ortalamaya eklenen sapma, sg ise kosul ici
+# degiskenligin olcegidir. Bu yuzden hicbir satir "kosullamayi yok sayan" bir
+# uretec degildir: 1 SS sapmali satirlar, kosullu ortalamasi kaymis
+# ureteclerdir. Olcegin gosterdigi sey, sifir kosul ici degiskenlige ragmen
+# yeterli bir sapmanin uzaklik oranini bire tasidigidir.
+#
 # (ad, yanlilik delta (s birimi), degiskenlik sg (s birimi), tur)
 #   tur "structured" : sapma, gercek kayitlardaki gibi iliskili gurultudur
 #   tur "white"      : sapma yapisiz beyaz gurultudur, varyansi eslenir
@@ -54,8 +61,8 @@ CASES = [
     ("half the conditional variability",                0.0, 0.5, "structured"),
     ("full conditional variability",                    0.0, 1.0, "structured"),
     ("over-dispersed, 1.5x",                            0.0, 1.5, "structured"),
-    ("ignores the conditioning, fixed output",          1.0, 0.0, "structured"),
-    ("ignores the conditioning, but varies",            1.0, 1.0, "structured"),
+    ("no conditional variability, offset 1 SD",         1.0, 0.0, "structured"),
+    ("full conditional variability, offset 1 SD",       1.0, 1.0, "structured"),
     ("offset 0.5 SD, half variability",                 0.5, 0.5, "structured"),
     ("variability from white noise, matched variance",  0.0, 1.0, "white"),
     ("correct variability plus 0.5 SD added noise",     0.0, 1.0, "plus_white"),

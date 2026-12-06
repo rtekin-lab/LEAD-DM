@@ -94,24 +94,33 @@ train)
 
 # ---------------------------------------------------------------------------
 generate)
-  say "Stage 3a  Main generation runs, two seeds per dataset"
+  say "Stage 3a  Primary generation runs, two seeds per dataset"
   # Makale boyunca kullanilan ornekleyici DDIM-250'dir; --ddim verilmezse
-  # generate.py tam DDPM'e duser (varsayilan None). --limit 6000 cikti adindaki
-  # n6000 etiketini de belirler.
+  # generate.py tam DDPM'e duser (varsayilan None).
+  #
+  # Birincil kosular TAM KOHORT uzerinde uretilir; --limit VERILMEZ. Tablo 1,
+  # Tablo 3 ve Ek Tablo S2 bu ciktilara dayanir ve cikti adlarinda n6000
+  # etiketi tasimazlar. --limit eklenmesi sonraki asamalarin aradigi etiketleri
+  # degistirir ve artirma analizlerini kirar.
   $PY src/generate.py --dataset ptbxl --dm-name M2_final --guidance-all 1.25 \
-      --ddim 250 --limit 6000
+      --ddim 250
   $PY src/generate.py --dataset ptbxl --dm-name M2_final --guidance-all 1.25 \
-      --ddim 250 --limit 6000 --seed 777
+      --ddim 250 --seed 777
   for DS in cpsc2018 chapman; do
     $PY src/generate.py --dataset "$DS" --dm-name M2_final --guidance-all 1.0 \
-        --ddim 250 --limit 6000
+        --ddim 250
     $PY src/generate.py --dataset "$DS" --dm-name M2_final --guidance-all 1.0 \
-        --ddim 250 --limit 6000 --seed 777
+        --ddim 250 --seed 777
   done
 
-  say "Stage 3a2  Reference run for the negative-control table"
-  $PY src/generate.py --dataset ptbxl --dm-name M2_final --guidance-all 1.0 \
-      --ddim 250 --limit 6000
+  say "Stage 3a2  Guidance sweep (Table S4), 6000 recordings per weight"
+  # Tarama ve negatif kontroller 6000 kayitlik altorneklemde yurutulur, bu
+  # yuzden cikti adlari n6000 tasir. Agirlik 1.0 koslusu ayni zamanda
+  # Tablo 2'nin referans kosusudur.
+  for W in 1.0 1.25 1.5 2.0; do
+    $PY src/generate.py --dataset ptbxl --dm-name M2_final --guidance-all "$W" \
+        --ddim 250 --limit 6000
+  done
 
   say "Stage 3b  Negative controls (Table 2)"
   # Each scenario withholds one group of conditions at generation time. The
