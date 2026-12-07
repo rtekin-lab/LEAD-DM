@@ -373,8 +373,12 @@ def fig_negative_controls(L):
     ax = axes[0]
     ax.bar(range(5), [9.85, 13.95, 9.75, 13.81, 10.45],
            color=[G, O, S, O, S], width=0.62)
-    ax.axhline(13.40, color="#B00000", ls="--", lw=1.1)
-    ax.text(4.46, 13.40, L["chance"], fontsize=6.5, color="#B00000",
+    # 14.04: ayni 605 hedefin ortancasini her kayit icin tahmin etmenin
+    # ortalama mutlak hatasi. Onceki 13.40 degeri arsivdeki yas dizilerinden
+    # yeniden uretilemiyordu; o kumede ulasilabilir en dusuk sabit-tahmin
+    # hatasi 14.038'dir.
+    ax.axhline(14.04, color="#B00000", ls="--", lw=1.1)
+    ax.text(4.46, 14.04, L["chance"], fontsize=6.5, color="#B00000",
             va="bottom", ha="right")
     ax.set_xticks(range(5))
     ax.set_xticklabels(lab5, fontsize=6.0, rotation=18, ha="right")
@@ -503,7 +507,7 @@ LAB_EN = dict(
     guid_title="fidelity–diversity trade-off",
     gval="synthetic val.", rval="real val.", val_auc="validation AUC (%)",
     separab="separability of synthetic data",
-    chance="chance", all_cond="all", no_age_sex="age+sex\nwithheld",
+    chance="reference", all_cond="all", no_age_sex="age+sex\nwithheld",
     no_dx="diagnosis\nwithheld", age_mae="age MAE (yr)",
     wh_none="none", wh_age="age", wh_sex="sex", wh_both="age+sex",
     wh_dx="diagnosis",
@@ -542,7 +546,7 @@ LAB_TR = dict(
     guid_title="sadakat–cesitlilik dengesi",
     gval="sentetik dogrulama", rval="gercek dogrulama",
     val_auc="dogrulama AUC (%)", separab="sentetik verinin ayristirilabilirligi",
-    chance="sans", all_cond="tumu", no_age_sex="yas+cinsiyet\nesirgendi",
+    chance="referans", all_cond="tumu", no_age_sex="yas+cinsiyet\nesirgendi",
     no_dx="tani\nesirgendi", age_mae="yas MAE (yil)",
     wh_none="yok", wh_age="yas", wh_sex="cinsiyet",
     wh_both="yas+cinsiyet", wh_dx="tani",
