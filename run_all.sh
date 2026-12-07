@@ -172,10 +172,20 @@ evaluate)
   # digerleri yukler. Kayit duzeyinde tahminler results/predictions/ altina
   # yazilir, Tablo 2'nin aralıklari bunlardan hesaplanir.
   RO="results/physio_readout_ptbxl_seed42.pt"
-  $PY src/physio_check.py --dataset ptbxl --gen "$PTB_A" --readout-ckpt "$RO"
+
+  # Referans kol. negctrl_paired.py esleme icin REF="gall1.0" ve n6000
+  # ornegini arar, bu yuzden referans da maskeli kollarla ayni boyutta
+  # ve ayni etiket semasiyla uretilmelidir. Tam kohort $PTB_A ciktisi
+  # bu eslemeyi saglamaz.
+  PTB_REF="ptbxl__M2_final__gall1.0__n6000"
+  $PY src/physio_check.py --dataset ptbxl --gen "$PTB_REF" --readout-ckpt "$RO"
+  $PY src/evaluate.py     --dataset ptbxl --gen "$PTB_REF" --skip-diversity
   for SC in no_age no_sex only_dl only_psi; do
     $PY src/physio_check.py --dataset ptbxl \
         --gen "ptbxl__M2_final__${SC}__n6000" --readout-ckpt "$RO"
+    # Tablo 2'nin tani sutunlari icin kayit duzeyinde tahminler.
+    $PY src/evaluate.py --dataset ptbxl \
+        --gen "ptbxl__M2_final__${SC}__n6000" --skip-diversity
   done
   $PY src/negctrl_paired.py --pred results/predictions --out results
   ;;
@@ -206,8 +216,19 @@ analysis)
   $PY src/compare_ablations.py --auto ptbxl
 
   say "Table 3 and Table S12  Augmentation, paired bootstrap and per class"
+  # Tam butce (16830). Tablo 3'un ucuncu blogu ve Ek Tablo S12'nin tam butce
+  # sutunlari bu ciktidan gelir.
   $PY src/aug_paired.py      --dataset ptbxl --gen "$PTB_A"
   $PY src/perclass_paired.py --dataset ptbxl --gen "$PTB_A"
+
+  # Indirgenmis butceler. Asama 4b bu etiketlerle EVAL ciktilari yazar;
+  # eslenmis testler de ayni etiketlerle calistirilmalidir, aksi halde
+  # Tablo 3'un 1683 ve 4208 satirlari ile Ek Tablo S12'nin ilgili
+  # sutunlari uretilmez.
+  for SFX in "__rf0.1__ms" "__rf0.25__ms"; do
+    $PY src/aug_paired.py      --dataset ptbxl --gen "${PTB_A}${SFX}"
+    $PY src/perclass_paired.py --dataset ptbxl --gen "${PTB_A}${SFX}"
+  done
 
   say "Table S10  Memorisation and membership inference"
   $PY src/privacy_check.py --dataset ptbxl    --gen "$PTB_A"
