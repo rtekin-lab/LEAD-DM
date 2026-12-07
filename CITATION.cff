@@ -1,4 +1,4 @@
-cff-version: 1.2.0
+﻿cff-version: 1.2.0
 message: "Bu yazilimi kullaniyorsaniz lutfen asagidaki gibi atif yapin."
 title: "LEAD-DM: Lead-structured latent diffusion for conditional 12-lead ECG synthesis"
 type: software
@@ -10,7 +10,7 @@ authors:
     orcid: "https://orcid.org/0000-0003-4325-6922"
 repository-code: "https://github.com/rtekin-lab/LEAD-DM"
 license: MIT
-version: "1.0.0"
+version: "1.0.2"
 date-released: "2026-12-08"
 identifiers:
   - type: doi

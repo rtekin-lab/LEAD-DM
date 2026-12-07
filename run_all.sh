@@ -148,9 +148,23 @@ evaluate)
   $PY src/evaluate.py --dataset chapman  --gen "$CHAP_A"
 
   say "Stage 4b  Downstream augmentation at three label budgets (Table 3)"
-  for RF in 0.1 0.25 1.0; do
+  # Tam butce (16830 kayit). Iki siniflandirici, artirma icin 0.25/0.5/1.0 ve
+  # cogaltma icin 0.25/1.0 oranlari. Gercek egitim kumesi eksiksiz oldugu
+  # icin --aug-match-source burada etkisizdir ve verilmez; cikti dosyasi
+  # results/AUG_PAIRED_<gen>.json adiyla eksiz yazilir.
+  $PY src/evaluate.py --dataset ptbxl --gen "$PTB_A" \
+      --classifiers xresnet1d50 inceptiontime \
+      --augment-ratios 0.25 0.5 1.0 --oversample-ratios 0.25 1.0
+
+  # Indirgenmis butceler: rf 0.1 -> 1683 kayit, rf 0.25 -> 4208 kayit.
+  # --aug-match-source, artirma havuzunu tabanin gordugu kayitlardan
+  # uretilmis sentetik orneklere kisitlar, boylece artirma kolu tabanin
+  # gormedigi kosullara erisemez. Cikti dosyalari __rf<oran>__ms ekiyle
+  # yazilir ve Tablo 3'un 0.5 ile 1.0 satirlari bu kosulardan gelir.
+  for RF in 0.1 0.25; do
     $PY src/evaluate.py --dataset ptbxl --gen "$PTB_A" \
-        --real-fraction "$RF" --augment-ratios 1.0 --oversample-ratios 1.0
+        --real-fraction "$RF" --aug-match-source \
+        --augment-ratios 0.5 1.0 --oversample-ratios 0.5 1.0
   done
 
   say "Stage 4c  Physiological attribute readouts (Table 2, Table S6)"
